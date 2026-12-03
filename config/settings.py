@@ -208,7 +208,7 @@ except ValueError:
 # CORS/CSRF origins must be scheme://host (optionally :port). Override with
 # FRONTEND_ORIGIN when the Worker gets a custom domain.
 FRONTEND_ORIGIN = os.environ.get(
-    "FRONTEND_ORIGIN", "https://noorquran-frontend.safdar-isl08.workers.dev"
+    "FRONTEND_ORIGIN", "https://quranmoallim-frontend.quranmoallim1.workers.dev"
 ).strip().rstrip("/")
 
 _cors = [o.strip().rstrip("/") for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
@@ -221,8 +221,8 @@ CORS_ALLOWED_ORIGINS = _cors
 _regexes = [r.strip() for r in os.environ.get("CORS_ALLOWED_ORIGIN_REGEXES", "").split(",") if r.strip()]
 if ON_VERCEL:
     for _regex in (
-        r"^https://[a-z0-9-]+\.pages\.dev$",
-        r"^https://[a-z0-9-]+\.workers\.dev$",
+        r"^https://([a-z0-9-]+\.)+pages\.dev$",
+        r"^https://([a-z0-9-]+\.)+workers\.dev$",
     ):
         if _regex not in _regexes:
             _regexes.append(_regex)
