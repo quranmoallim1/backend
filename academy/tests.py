@@ -227,7 +227,14 @@ class TeacherCourseAssignmentTests(TestCase):
                          [self.course.slug])
 
     def test_django_admin_assignment_is_visible_to_the_website(self):
+        # Assigning a course alone does not publish the profile; public listing
+        # also requires the teacher to be marked active.
         self.profile.courses.add(self.course)
+        hidden = APIClient().get("/api/teachers/").json()
+        self.assertFalse(any(t["id"] == "t-%d" % self.profile.pk for t in hidden))
+
+        self.profile.active = True
+        self.profile.save(update_fields=["active"])
         listing = APIClient().get("/api/teachers/").json()
         row = next(t for t in listing if t["id"] == "t-%d" % self.profile.pk)
         self.assertEqual(row["courses"], [self.course.slug])
@@ -484,18 +491,28 @@ class StudentOnboardingTests(TestCase):
         self.assertEqual(res.json()["lesson"]["teacher"], "Other Teacher")
 
     def test_confirm_requires_a_real_published_teacher(self):
+        # With no explicit teacher, confirmation auto-reserves a published one.
         lesson = Lesson.objects.create(
             lesson_type="individual", course="Noorani Qaida", student_code=self.adm.code,
             student_uid=self.student.id, starts_at=timezone.now() + timedelta(days=1),
             duration_min=30, status="requested")
-        bad = self.client.post("/api/lessons/%d/confirm/" % lesson.pk, {}, format="json")
-        self.assertEqual(bad.status_code, 400)
-        good = self.client.post("/api/lessons/%d/confirm/" % lesson.pk,
-                                {"teacher": "Teacher One"}, format="json")
-        self.assertEqual(good.status_code, 200)
+        auto = self.client.post("/api/lessons/%d/confirm/" % lesson.pk, {}, format="json")
+        self.assertEqual(auto.status_code, 200, auto.json())
         lesson.refresh_from_db()
         self.assertEqual(lesson.teacher_id, self.teacher.id)
         self.assertEqual(lesson.status, "scheduled")
+
+        # A course nobody published for cannot be auto-assigned.
+        orphan = Lesson.objects.create(
+            lesson_type="individual", course="Course Nobody Teaches",
+            student_code=self.adm.code, student_uid=self.student.id,
+            starts_at=timezone.now() + timedelta(days=1),
+            duration_min=30, status="requested")
+        bad = self.client.post("/api/lessons/%d/confirm/" % orphan.pk, {}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()["error"], "bad_teacher")
+        orphan.refresh_from_db()
+        self.assertEqual(orphan.status, "requested")
 
 
     def test_teacher_cannot_request_class_for_course_outside_profile(self):
@@ -589,7 +606,10 @@ class SignupPackageFlowTests(TestCase):
         res = c.post("/api/auth/family-signup/", {
             "kind": "family", "name": "Parent", "email": "parent-nopkg@example.com",
             "password": "secret12",
-            "kids": [{"name": "Kid A", "course": self.course.name, "password": "kid1234"}],
+            "kids": [{
+                "name": "Kid A", "email": "kid-a-nopkg@example.com",
+                "course": self.course.name, "password": "kid1234",
+            }],
         }, format="json")
         self.assertEqual(res.status_code, 200)
         st = res.json()["students"][0]
@@ -600,7 +620,8 @@ class SignupPackageFlowTests(TestCase):
         parent = User.objects.get(email="parent-nopkg@example.com")
         c.force_authenticate(parent)
         add = c.post("/api/auth/add-child/", {
-            "name": "Kid B", "course": self.course.name, "password": "kid5678",
+            "name": "Kid B", "email": "kid-b-nopkg@example.com",
+            "course": self.course.name, "password": "kid5678",
         }, format="json")
         self.assertEqual(add.status_code, 200)
         child = add.json()["student"]
@@ -656,7 +677,8 @@ class SignupPackageFlowTests(TestCase):
         now = int(timezone.now().timestamp() * 1000)
         slots = [{"startTs": now + hours * 3600000} for hours in (36, 60, 84)]
         res = c.post("/api/auth/add-child/", {
-            "name": "Timed Child", "password": "kid1234", "course": self.course.name,
+            "name": "Timed Child", "email": "timed-child@example.com",
+            "password": "kid1234", "course": self.course.name,
             "customPackage": True, "customSlots": slots, "durationMin": 45,
         }, format="json")
         self.assertEqual(res.status_code, 200)
@@ -1686,8 +1708,8 @@ class ClassroomWebsocketTests(TransactionTestCase):
         self.adm = Admission.objects.create(user=self.parent, code="NQ-WS0001")
         lesson = Lesson.objects.create(
             teacher=self.teacher, teacher_name=self.teacher.name,
-            student_code=self.adm.code, starts_at=timezone.now() + timedelta(minutes=1),
-            duration_min=30, status="scheduled", room="class-temp",
+            student_code=self.adm.code, starts_at=timezone.now() - timedelta(minutes=1),
+            duration_min=30, status="live", room="class-temp",
         )
         lesson.room = "class-%d" % lesson.pk
         lesson.save()
@@ -2142,14 +2164,30 @@ class QuizPortalTests(TestCase):
             user=qaida_child, parent=parent, code="NQ-QZQAI", course="Qaida")
         client = APIClient()
         client.force_authenticate(parent)
-        response = client.post("/api/quizzes/%d/submit/" % self.quiz.id, {
-            "studentId": wrong_admission.code, "answers": [1, 0],
-        }, format="json")
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"], "parents_cannot_attempt_quizzes")
+        # Parents may not attempt quizzes on behalf of any child, even the
+        # one enrolled in the quiz course.
+        for code in (wrong_admission.code, tajweed_admission.code):
+            response = client.post("/api/quizzes/%d/submit/" % self.quiz.id, {
+                "studentId": code, "answers": [1, 0],
+            }, format="json")
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"], "parents_cannot_attempt_quizzes")
         self.assertFalse(Attempt.objects.filter(quiz=self.quiz).exists())
 
-        allowed = client.post("/api/quizzes/%d/submit/" % self.quiz.id, {
+        # A student in another course still gets the enrollment check.
+        child_client = APIClient()
+        child_client.force_authenticate(qaida_child)
+        denied = child_client.post("/api/quizzes/%d/submit/" % self.quiz.id, {
+            "studentId": wrong_admission.code, "answers": [1, 0],
+        }, format="json")
+        # The quiz is scoped to its course, so an unrelated course cannot see it.
+        self.assertEqual(denied.status_code, 404)
+        self.assertFalse(Attempt.objects.filter(quiz=self.quiz).exists())
+
+        # The enrolled child can still submit normally.
+        enrolled_client = APIClient()
+        enrolled_client.force_authenticate(tajweed_child)
+        allowed = enrolled_client.post("/api/quizzes/%d/submit/" % self.quiz.id, {
             "studentId": tajweed_admission.code, "answers": [1, 0],
         }, format="json")
         self.assertEqual(allowed.status_code, 200)
@@ -2413,6 +2451,8 @@ class TeacherLinkedStudentScopeTests(TestCase):
         self.other_teacher = make_user(
             "scope-other-teacher@example.com", "teacher", "Other Teacher")
         self.parent = make_user("scope-parent@example.com", "parent", "Linked Parent")
+        self.admin = make_user(
+            "scope-admin@example.com", "admin", "Scope Admin", is_staff=True)
         self.student = make_user(
             "scope-student@example.com", "student", "Linked Student", parent=self.parent)
         self.other_student = make_user(
@@ -2437,6 +2477,18 @@ class TeacherLinkedStudentScopeTests(TestCase):
             starts_at=timezone.now() + timedelta(days=1), status="scheduled")
         self.client = APIClient()
         self.client.force_authenticate(self.teacher)
+
+    def make_lesson(self, status="scheduled", when=None, teacher=None):
+        owner = teacher or self.teacher
+        lesson = Lesson.objects.create(
+            course=self.tajweed.name, teacher=owner, teacher_name=owner.name,
+            student_code=self.linked.code, student_uid=self.student.id,
+            starts_at=when or timezone.now() + timedelta(days=1),
+            duration_min=30, status=status, room="class-temp",
+        )
+        lesson.room = "class-%d" % lesson.pk
+        lesson.save(update_fields=["room"])
+        return lesson
 
     def test_admissions_list_count_and_detail_are_teacher_scoped(self):
         response = self.client.get("/api/admissions/?limit=1")
@@ -2534,8 +2586,9 @@ class TeacherLinkedStudentScopeTests(TestCase):
         self.assertEqual(response.json()["error"], "attendance_is_automatic")
 
     def test_admin_live_room_monitor_lists_only_active_classes(self):
-        active = self.make_lesson(status="live", when=timezone.now())
-        scheduled = self.make_lesson(status="scheduled", when=timezone.now())
+        active = self.make_lesson(status="live", when=timezone.now() - timedelta(minutes=1))
+        scheduled = self.make_lesson(
+            status="scheduled", when=timezone.now() + timedelta(hours=1))
         admin_client = APIClient()
         admin_client.force_authenticate(self.admin)
         response = admin_client.get("/api/lessons/live_rooms/")
@@ -2945,8 +2998,8 @@ class ReviewSubmissionTests(TestCase):
         student_response = student_client.post("/api/reviews/submit/", {
             "name": student.name, "text": "I enjoy learning here every week.", "stars": 5,
         }, format="json")
-        self.assertEqual(parent_response.status_code, 200)
-        self.assertEqual(student_response.status_code, 200)
+        self.assertEqual(parent_response.status_code, 201)
+        self.assertEqual(student_response.status_code, 201)
         self.assertEqual(Review.objects.count(), 2)
         self.assertFalse(Review.objects.filter(active=True).exists())
 
@@ -3138,6 +3191,7 @@ class ProductionLearningJourneyTests(TestCase):
             "password": "parent-pass-123",
             "kids": [{
                 "name": "Journey Student",
+                "email": "journey-student@example.com",
                 "password": "student-pass-123",
                 "course": course.name,
                 "package": package.slug,

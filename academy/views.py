@@ -2894,8 +2894,9 @@ class LessonViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], permission_classes=[IsTeacherOrAdmin])
     @transaction.atomic
     def end(self, request, pk=None):
-        """Save the teacher post-class report/homework; the clock ends the room."""
+        """Save the teacher's report/homework once the class has started."""
         lesson_obj = self.get_object()
+        advance_lesson_lifecycle()
         lesson = Lesson.objects.select_for_update().select_related(
             "teacher", "admission", "admission__user", "admission__parent"
         ).get(pk=lesson_obj.pk)
@@ -2904,7 +2905,7 @@ class LessonViewSet(viewsets.ModelViewSet):
             return Response({"error": "forbidden"}, status=403)
         if me.role == "teacher" and not (lesson.teacher_id == me.id or norm_text(lesson.teacher_name) in {norm_text(n) for n in teacher_name_aliases(me)}):
             return Response({"error": "forbidden"}, status=403)
-        if lesson.status != "ended":
+        if lesson.status not in ("live", "ended"):
             return Response({"error": "class_not_ended"}, status=400)
         progress_report = str(request.data.get("progressReport") or "").strip()[:3000]
         homework_detail = str(request.data.get("homeworkDetail") or "").strip()[:2000]
@@ -3259,7 +3260,7 @@ class QuizViewSet(viewsets.ModelViewSet):
             raise serializers.ValidationError("course_required")
         if (self.request.user.role == "teacher" and
                 norm_text(course) not in teacher_assigned_courses(self.request.user)):
-            raise serializers.ValidationError("course_mismatch")
+            raise serializers.ValidationError({"non_field_errors": ["course_mismatch"]})
         qs = d.get("questions", [])
         if not isinstance(qs, list) or not (1 <= len(qs) <= 30):
             raise serializers.ValidationError("bad_questions")

@@ -104,6 +104,19 @@ it. Add extra exact origins with `CSRF_TRUSTED_ORIGINS` if you add a domain.
    build. Static admin files are collected by Vercel automatically. Avoid
    triggering two deployments at once (migrations are not serialised).
 
+**Deployment Protection must be off.** In Vercel → Project → Settings →
+Deployment Protection, disable **Vercel Authentication** for Production (or
+choose "Standard Protection" and exclude this project). Otherwise every API,
+WebSocket handshake and cron request receives Vercel's HTML login page instead
+of the Django response. Verify with:
+
+```bash
+curl -i https://your-project.vercel.app/api/content/
+```
+
+The first line should be `HTTP/2 200` with `content-type: application/json`;
+if it is `text/html`, protection is still on.
+
 ### 2.4 Finish setup
 
 Create the first admin on the hosted database:
