@@ -288,12 +288,12 @@ def ensure_invoice(adm, pkg=None, snapshot=None, marker="", amount=None,
         pct = max(0, min(90, int(site.family_discount_pct or 0)))
         min_kids = max(2, min(20, int(site.family_discount_min_kids or 3)))
         kids = User.objects.filter(parent=adm.parent, role="student").count() if adm.parent_id else 0
+        inv.family_kids = kids
         if pct > 0 and kids >= min_kids:
             inv.discount_pct = pct
-            inv.family_kids = kids
             inv.amount = max(0, value - ((value * pct) // 100))
             inv.note = (inv.note + " Family discount %d%% for %d kids." % (pct, kids))[:300]
-            inv.save()
+        inv.save()
     except Exception:
         pass
 

@@ -555,13 +555,12 @@ def create_package_invoice(adm, pkg, by_name="System", note_extra=""):
         s = SiteSettings.load()
         pct = max(0, min(90, int(s.family_discount_pct or 0)))
         min_kids = max(2, min(20, int(s.family_discount_min_kids or 3)))
-        if adm.parent and pct > 0:
-            kids = User.objects.filter(parent=adm.parent, role="student").count()
-            if kids >= min_kids:
-                inv.discount_pct = pct
-                inv.family_kids = kids
-                inv.amount = max(0, inv.amount - ((inv.amount * pct) // 100))
-                inv.note = ("%s (Family discount %d%% for %d kids)" % (inv.note, pct, kids))[:300]
+        kids = User.objects.filter(parent=adm.parent, role="student").count() if adm.parent else 0
+        inv.family_kids = kids
+        if adm.parent and pct > 0 and kids >= min_kids:
+            inv.discount_pct = pct
+            inv.amount = max(0, inv.amount - ((inv.amount * pct) // 100))
+            inv.note = ("%s (Family discount %d%% for %d kids)" % (inv.note, pct, kids))[:300]
         inv.save()
     except Exception:
         pass
@@ -3663,14 +3662,15 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             if admission_fee:
                 return
             s = SiteSettings.load()
-            pct = max(0, min(90, s.family_discount_pct))
-            need = max(2, min(20, s.family_discount_min_kids))
-            if pct <= 0:
-                return
             fam_key = adm.parent_id or adm.user_id
             kids = Admission.objects.filter(
                 Q(parent_id=fam_key) | Q(user_id=fam_key)
             ).exclude(user_id__isnull=True).values("user_id").distinct().count()
+            inv.family_kids = kids
+            pct = max(0, min(90, s.family_discount_pct))
+            need = max(2, min(20, s.family_discount_min_kids))
+            if pct <= 0:
+                return
             if kids >= need:
                 inv.amount = max(1, round(amount * (100 - pct) / 100))
                 inv.discount_pct = pct
