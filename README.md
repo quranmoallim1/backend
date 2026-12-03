@@ -14,6 +14,9 @@ using hosted PostgreSQL and hosted Redis.
 
 Python 3.10+ (3.12 recommended).
 
+Copy `.env.example` to `.env` if you need to override local settings. Django
+loads `.env` automatically; real environment variables still take precedence.
+
 ```bash
 cd noorquran-django-backend-local
 python -m venv .venv
