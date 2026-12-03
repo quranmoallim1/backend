@@ -40,14 +40,13 @@ runs `build.py` (migrations), and sets a 300s function duration.
 
 ### 2.1 Push this folder to GitHub
 
+The project already lives at
+<https://github.com/quranmoallim1/backend>. To publish further changes:
+
 ```bash
-cd noorquran-django-backend-local
-git init
 git add .
-git commit -m "NoorQuran backend: local SQLite + Vercel ready"
-git remote add origin https://github.com/YOUR-ACCOUNT/YOUR-REPO.git
-git branch -M main
-git push -u origin main
+git commit -m "Describe the change"
+git push origin main
 ```
 
 `.gitignore` already excludes `db.sqlite3`, `.env*`, `__pycache__`,
@@ -75,7 +74,8 @@ No Docker, servers or containers are involved — these are managed services.
 | `DJANGO_SECRET_KEY` | Long random string (generate one) |
 | `DJANGO_DEBUG` | `0` |
 | `DJANGO_ALLOWED_HOSTS` | `your-project.vercel.app,your-custom-domain.com` |
-| `CORS_ALLOWED_ORIGINS` | Your Cloudflare frontend, e.g. `https://noorquran-frontend.safdar-isl08.workers.dev` (already allowed by default) |
+| `FRONTEND_ORIGIN` | Your Cloudflare Worker origin, e.g. `https://quranmoallim-frontend.YOUR-SUBDOMAIN.workers.dev` |
+| `CORS_ALLOWED_ORIGINS` | Extra frontend origins, comma-separated (optional) |
 | `DATABASE_URL` | PostgreSQL connection string from step 2.2 |
 | `REDIS_URL` | `rediss://...` connection string from step 2.2 |
 | `BREVO_API_KEY` | Brevo API key with sending permission (password reset email) |
@@ -83,11 +83,11 @@ No Docker, servers or containers are involved — these are managed services.
 | `BREVO_SENDER_NAME` | Optional display name, default `Noor-E-Quran` |
 | `CRON_SECRET` | Random secret used to authenticate the automatic class start/end cron |
 
-The frontend `https://noorquran-frontend.safdar-isl08.workers.dev` is built into
-`settings.py`. On Vercel, `https://[a-z0-9-]+.safdar-isl08.workers.dev` and
-`https://[a-z0-9-]+.pages.dev` are also allowed for Cloudflare preview
-deployments. Set `CORS_ALLOWED_ORIGINS` only if you add another frontend
-origin; the built-in origins are always kept.
+The default frontend origin is built into `settings.py`. On Vercel,
+`https://[a-z0-9-]+.workers.dev` and `https://[a-z0-9-]+.pages.dev` are also
+allowed for Cloudflare preview deployments. Set `FRONTEND_ORIGIN` to the exact
+production Worker origin (required if you use a custom domain), or
+`CORS_ALLOWED_ORIGINS` to add more origins.
 
 `CSRF_TRUSTED_ORIGINS` is deliberately exact (frontend, backend, preview and
 anything you add in the equally named env var). Wildcards are **not** used:

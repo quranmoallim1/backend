@@ -17,14 +17,25 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-secret-key")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0" if ON_VERCEL else "1") == "1"
 
 # Deployed Vercel backend. Django expects a bare hostname here — no scheme or
-# trailing slash. Derived origin is used for CSRF below.
-BACKEND_HOST = "noorquran-flame.vercel.app"
+# trailing slash. Derived origin is used for CSRF below. Vercel exposes the
+# current deployment host as VERCEL_URL, so a newly imported project works
+# without editing this file.
+def _vercel_host(value):
+    value = (value or "").strip()
+    if "://" in value:
+        value = value.split("://", 1)[1]
+    return value.rstrip("/")
+
+VERCEL_HOST_SUFFIX = ".vercel.app"
+BACKEND_HOST = _vercel_host(
+    os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
+    or os.environ.get("VERCEL_URL")
+) or "noorquran-flame.vercel.app"
 BACKEND_ORIGIN = "https://" + BACKEND_HOST
 
 # Vercel preview deployments get a new hostname per build (the hash changes).
 # The wildcard covers all of them; the exact host below is the current preview.
-VERCEL_HOST_SUFFIX = ".vercel.app"
-PREVIEW_HOST = "noorquran-l9t5x1uz2-muhammad-safdars-projects.vercel.app"
+PREVIEW_HOST = _vercel_host(os.environ.get("VERCEL_URL")) or "noorquran-l9t5x1uz2-muhammad-safdars-projects.vercel.app"
 PREVIEW_ORIGIN = "https://" + PREVIEW_HOST
 
 _default_hosts = ".vercel.app" if ON_VERCEL else "*"
@@ -168,8 +179,11 @@ except ValueError:
 
 # --- Browser access -------------------------------------------------------
 # The deployed Cloudflare frontend. Stored without a trailing slash because
-# CORS/CSRF origins must be scheme://host (optionally :port).
-FRONTEND_ORIGIN = "https://noorquran-frontend.safdar-isl08.workers.dev"
+# CORS/CSRF origins must be scheme://host (optionally :port). Override with
+# FRONTEND_ORIGIN when the Worker gets a custom domain.
+FRONTEND_ORIGIN = os.environ.get(
+    "FRONTEND_ORIGIN", "https://noorquran-frontend.safdar-isl08.workers.dev"
+).strip().rstrip("/")
 
 _cors = [o.strip().rstrip("/") for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 if FRONTEND_ORIGIN not in _cors:
@@ -182,7 +196,7 @@ _regexes = [r.strip() for r in os.environ.get("CORS_ALLOWED_ORIGIN_REGEXES", "")
 if ON_VERCEL:
     for _regex in (
         r"^https://[a-z0-9-]+\.pages\.dev$",
-        r"^https://[a-z0-9-]+\.safdar-isl08\.workers\.dev$",
+        r"^https://[a-z0-9-]+\.workers\.dev$",
     ):
         if _regex not in _regexes:
             _regexes.append(_regex)
