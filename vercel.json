@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "django",
   "fluid": true,
   "buildCommand": "python build.py",
   "functions": {

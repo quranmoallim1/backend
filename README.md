@@ -38,8 +38,9 @@ is needed. This is why the earlier Docker setup is gone: nothing to install.
 Vercel supports Django natively: it detects `manage.py`, reads
 `ASGI_APPLICATION` from `config/settings.py`, loads `config/asgi.py`, runs
 `collectstatic`, and serves the app as a Fluid Vercel Function. WebSockets via
-Django Channels are supported too. `vercel.json` only enables Fluid compute,
-runs `build.py` (migrations), and sets a 300s function duration.
+Django Channels are supported too. `vercel.json` explicitly selects the
+`django` framework preset, enables Fluid compute, runs `build.py` (migrations),
+sets a 300s function duration, and registers the daily cron safety net.
 
 ### 2.1 Push this folder to GitHub
 
@@ -68,7 +69,9 @@ No Docker, servers or containers are involved — these are managed services.
 ### 2.3 Import into Vercel
 
 1. Vercel dashboard → **Add New… → Project** → import the GitHub repo.
-2. Framework preset: let it auto-detect Django. Root directory: `.`.
+2. Framework preset: **Django**. Root directory: `.`. The `"framework":
+   "django"` entry in `vercel.json` overrides the dashboard preset, so an
+   existing project stuck on **Other** also builds correctly.
 3. Add these **Environment Variables** (at least for Production, ideally also
    Preview):
 
@@ -168,8 +171,10 @@ That is why `vercel.json` only schedules a **daily** safety-net run
 external scheduler and send the `Authorization` header yourself:
 
 - **Cloudflare Worker Cron Trigger** — free on Workers, minimum every minute.
-  Add a scheduled handler that `fetch`es
-  `https://<your-backend>/api/cron/lesson-lifecycle/` with the bearer secret.
+  The `frontend` Worker already includes this: `worker.js` + `triggers.crons`
+  in `frontend/wrangler.jsonc`. Set its `BACKEND_CRON_URL` variable to
+  `https://<this-backend>/api/cron/lesson-lifecycle/` and store the same
+  `CRON_SECRET` with `npx wrangler secret put CRON_SECRET`.
 - **cron-job.org / Upstash QStash** — free tiers support one-minute intervals.
 - **GitHub Actions** — free, but `schedule` is best-effort with a 5-minute
   minimum, so classes can end a few minutes late.
