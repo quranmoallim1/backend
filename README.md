@@ -150,7 +150,38 @@ allow 5 verification attempts, and are rate-limited per account and per IP.
 
 ### Automatic class start and end
 
-The backend exposes `/api/cron/lesson-lifecycle/` for a one-minute scheduler. Add a long random `CRON_SECRET` value to the Vercel project's Production environment variables and redeploy; the scheduler must send it as `Authorization: Bearer <CRON_SECRET>`. Vercel Pro/Enterprise supports per-minute cron precision; Hobby is limited to once-daily cron, so on Hobby use an external scheduler to call this endpoint every minute. Scheduled lessons become live at their start time and end at `start + duration`, whether or not a teacher or student has joined. Connected classroom sockets are closed at the scheduled end. Teachers can submit the class report and homework after the class has ended.
+The backend exposes `/api/cron/lesson-lifecycle/` for a one-minute scheduler. Add
+a long random `CRON_SECRET` to the Vercel project's Production environment
+variables and redeploy; the scheduler must send it as
+`Authorization: Bearer <CRON_SECRET>`.
+
+**Hobby plans cannot run a per-minute Vercel cron.** An expression such as
+`* * * * *` fails the deployment with:
+
+```text
+Hobby accounts are limited to daily cron jobs.
+This cron expression would run more than once per day.
+```
+
+That is why `vercel.json` only schedules a **daily** safety-net run
+(`0 0 * * *`). For real per-minute precision on Hobby, call the endpoint from an
+external scheduler and send the `Authorization` header yourself:
+
+- **Cloudflare Worker Cron Trigger** — free on Workers, minimum every minute.
+  Add a scheduled handler that `fetch`es
+  `https://<your-backend>/api/cron/lesson-lifecycle/` with the bearer secret.
+- **cron-job.org / Upstash QStash** — free tiers support one-minute intervals.
+- **GitHub Actions** — free, but `schedule` is best-effort with a 5-minute
+  minimum, so classes can end a few minutes late.
+
+On Vercel Pro/Enterprise you can raise the cron back to `* * * * *`.
+
+Scheduled lessons become live at their start time and end at
+`start + duration`, whether or not a teacher or student has joined. Lifecycle is
+also advanced opportunistically whenever lessons are listed or a classroom room
+is joined, so the site still behaves correctly between scheduler runs. Connected
+classroom sockets are closed at the scheduled end. Teachers can submit the class
+report and homework after the class has ended.
 
 ### 2.5 WebSocket notes on Vercel
 
