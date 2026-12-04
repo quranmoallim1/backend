@@ -3246,6 +3246,7 @@ class SiteSettingsSectionTests(TestCase):
                 "brand": "Al-Noor Academy",
                 "logoDarkUrl": "https://cdn.example.com/dark.png",
                 "logoLightWithTextUrl": "https://cdn.example.com/light.png",
+                "faviconUrl": "https://cdn.example.com/favicon.png",
             },
             "sections": {
                 "about": {
@@ -3260,6 +3261,7 @@ class SiteSettingsSectionTests(TestCase):
         self.assertEqual(settings["site"]["brand"], "Al-Noor Academy")
         self.assertEqual(settings["site"]["logoDarkUrl"], "https://cdn.example.com/dark.png")
         self.assertEqual(settings["site"]["logoLightWithTextUrl"], "https://cdn.example.com/light.png")
+        self.assertEqual(settings["site"]["faviconUrl"], "https://cdn.example.com/favicon.png")
         self.assertEqual(
             settings["sections"]["about"]["paragraphs"],
             ["First paragraph.", "Second paragraph."],
@@ -3273,6 +3275,9 @@ class SiteSettingsSectionTests(TestCase):
 
         refreshed = APIClient().get("/api/content/").json()["settings"]
         self.assertEqual(refreshed["site"]["brand"], "Al-Noor Academy")
+        self.assertEqual(refreshed["site"]["logoDarkUrl"], "https://cdn.example.com/dark.png")
+        self.assertEqual(refreshed["site"]["logoLightWithTextUrl"], "https://cdn.example.com/light.png")
+        self.assertEqual(refreshed["site"]["faviconUrl"], "https://cdn.example.com/favicon.png")
         self.assertEqual(
             refreshed["sections"]["about"]["paragraphs"],
             ["First paragraph.", "Second paragraph."],
