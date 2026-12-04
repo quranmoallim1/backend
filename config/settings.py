@@ -5,6 +5,7 @@ Vercel: set DATABASE_URL (Postgres) and REDIS_URL (shared channel layer).
 No Docker is required in either case.
 """
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
@@ -39,6 +40,13 @@ def _load_dotenv(path):
 _load_dotenv(BASE_DIR / ".env")
 
 ON_VERCEL = os.environ.get("VERCEL") == "1"
+
+# `manage.py test` must never phone home. Local .env files usually contain the
+# production DATABASE_URL/REDIS_URL, and using them makes the suite slow and
+# creates throwaway databases on the provider. Set NOORQURAN_TEST_HOSTED=1
+# only when you deliberately want to test against the hosted services.
+TESTING = "test" in sys.argv or os.environ.get("NOORQURAN_TESTING") == "1"
+USE_HOSTED_SERVICES_IN_TESTS = os.environ.get("NOORQURAN_TEST_HOSTED") == "1"
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-secret-key")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0" if ON_VERCEL else "1") == "1"
@@ -140,6 +148,8 @@ DATABASE_URL = _first_env(
 SQLITE_PATH = (
     "" if ON_VERCEL else os.environ.get("NOORQURAN_DB_PATH", "").strip()
 )
+if TESTING and not ON_VERCEL and not USE_HOSTED_SERVICES_IN_TESTS:
+    SQLITE_PATH = SQLITE_PATH or str(BASE_DIR / "db.sqlite3")
 
 if SQLITE_PATH:
     DATABASES = {
@@ -190,7 +200,10 @@ AUTH_PASSWORD_VALIDATORS = [
 # Local: in-process, no Redis server. Vercel/multi-instance: hosted Redis so
 # room/chat messages reach every function instance.
 REDIS_URL = os.environ.get("REDIS_URL", "")
-if REDIS_URL:
+USE_REDIS = bool(REDIS_URL) and (
+    not TESTING or USE_HOSTED_SERVICES_IN_TESTS
+)
+if USE_REDIS:
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
@@ -202,7 +215,7 @@ else:
 
 # DRF throttles use the default cache. With Redis it is shared by every
 # function instance; without it (local dev) LocMemCache is sufficient.
-if REDIS_URL:
+if USE_REDIS:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",

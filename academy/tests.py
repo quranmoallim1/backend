@@ -9,6 +9,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from asgiref.sync import async_to_sync
 from channels.routing import URLRouter
@@ -3214,6 +3215,120 @@ class PublicContentVisibilityTests(TestCase):
         admin_client.force_authenticate(admin)
         admin_faqs = admin_client.get("/api/faqs/").json()
         self.assertEqual(len(admin_faqs), 2)
+
+
+class SiteSettingsSectionTests(TestCase):
+    def admin_client(self):
+        admin = make_user(
+            "site-settings-admin@example.com", "admin", "Site Admin", is_staff=True)
+        client = APIClient()
+        client.force_authenticate(admin)
+        return client
+
+    def test_content_returns_default_sections_and_logos(self):
+        SiteSettings.load()
+        settings = APIClient().get("/api/content/").json()["settings"]
+        self.assertIn("sections", settings)
+        self.assertEqual(settings["sections"]["about"]["title"], "About {site}")
+        self.assertEqual(settings["sections"]["facts"]["title"], "Facts & Figures")
+        self.assertEqual(settings["sections"]["community"]["ctaLabel"], "Join {site} →")
+        self.assertEqual(
+            settings["sections"]["footer"]["copyright"],
+            "© {year} {site}. All rights reserved.",
+        )
+        self.assertEqual(settings["site"]["logoDarkUrl"], "")
+        self.assertEqual(settings["site"]["logoLightUrl"], "")
+
+    def test_admin_can_update_sections_and_logos_without_losing_defaults(self):
+        client = self.admin_client()
+        response = client.put("/api/settings/", {
+            "site": {
+                "brand": "Al-Noor Academy",
+                "logoDarkUrl": "https://cdn.example.com/dark.png",
+                "logoLightUrl": "https://cdn.example.com/light.png",
+            },
+            "sections": {
+                "about": {
+                    "title": "About {site}",
+                    "paragraphs": ["First paragraph.", "Second paragraph."],
+                },
+                "footer": {"copyright": "© {year} {site}. Built with care."},
+            },
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.json())
+        settings = response.json()["settings"]
+        self.assertEqual(settings["site"]["brand"], "Al-Noor Academy")
+        self.assertEqual(settings["site"]["logoDarkUrl"], "https://cdn.example.com/dark.png")
+        self.assertEqual(settings["site"]["logoLightUrl"], "https://cdn.example.com/light.png")
+        self.assertEqual(
+            settings["sections"]["about"]["paragraphs"],
+            ["First paragraph.", "Second paragraph."],
+        )
+        self.assertEqual(settings["sections"]["about"]["eyebrow"], "GET TO KNOW US")
+        self.assertEqual(settings["sections"]["facts"]["title"], "Facts & Figures")
+        self.assertEqual(
+            settings["sections"]["footer"]["copyright"],
+            "© {year} {site}. Built with care.",
+        )
+
+        refreshed = APIClient().get("/api/content/").json()["settings"]
+        self.assertEqual(refreshed["site"]["brand"], "Al-Noor Academy")
+        self.assertEqual(
+            refreshed["sections"]["about"]["paragraphs"],
+            ["First paragraph.", "Second paragraph."],
+        )
+        self.assertEqual(refreshed["sections"]["why"]["title"], "Why Choose {site}?")
+
+    def test_sections_merge_with_defaults_when_partially_saved(self):
+        s = SiteSettings.load()
+        s.home_sections = {"about": {"eyebrow": "OUR STORY"}}
+        s.save()
+        settings = APIClient().get("/api/content/").json()["settings"]
+        self.assertEqual(settings["sections"]["about"]["eyebrow"], "OUR STORY")
+        self.assertEqual(settings["sections"]["about"]["title"], "About {site}")
+        self.assertEqual(
+            settings["sections"]["about"]["ctaLabel"], "Start Your Learning Journey")
+
+
+class ImageUploadViewTests(TestCase):
+    def admin_client(self):
+        admin = make_user(
+            "image-upload-admin@example.com", "admin", "Image Admin", is_staff=True)
+        client = APIClient()
+        client.force_authenticate(admin)
+        return client
+
+    def test_requires_admin(self):
+        response = APIClient().post(
+            "/api/upload-image/",
+            {"image": "data:image/png;base64,AA=="},
+            format="json",
+        )
+        self.assertIn(response.status_code, (401, 403))
+
+    def test_rejects_non_image_payload(self):
+        response = self.admin_client().post(
+            "/api/upload-image/", {"image": "not-an-image"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "invalid_image")
+
+    @mock.patch.dict(os.environ, {"CLOUDINARY_URL": "cloudinary://key:secret@demo"})
+    @mock.patch("cloudinary.uploader.upload")
+    def test_admin_upload_returns_secure_url(self, upload):
+        upload.return_value = {
+            "secure_url": "https://res.cloudinary.com/demo/image/upload/logo.png",
+        }
+        response = self.admin_client().post(
+            "/api/upload-image/",
+            {"image": "data:image/png;base64,AA=="},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.json())
+        self.assertEqual(
+            response.json()["url"],
+            "https://res.cloudinary.com/demo/image/upload/logo.png",
+        )
+        upload.assert_called_once()
 
 
 class ProductionLearningJourneyTests(TestCase):

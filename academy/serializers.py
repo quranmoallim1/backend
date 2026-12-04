@@ -245,6 +245,78 @@ class SettingsSerializer(serializers.ModelSerializer):
         exclude = ["id"]
 
 
+SECTION_SPECS = {
+    "about": {"eyebrow": 80, "title": 120, "paragraphs": (600, 6), "ctaLabel": 80},
+    "facts": {"eyebrow": 80, "title": 120, "subtitle": 300},
+    "why": {"title": 120, "subtitle": 300},
+    "parents": {"eyebrow": 80, "title": 120, "subtitle": 300},
+    "community": {"eyebrow": 80, "title": 160, "subtitle": 400, "ctaLabel": 80},
+    "footer": {"copyright": 160},
+}
+
+
+def default_home_sections():
+    """Editable homepage copy. `{site}` is filled in by the client at render time."""
+    return {
+        "about": {
+            "eyebrow": "GET TO KNOW US",
+            "title": "About {site}",
+            "paragraphs": [
+                "{site} is an online Quran academy helping children and adults build a meaningful connection with the Holy Quran. Learn one-to-one with qualified male and female teachers through live, interactive online classes from the comfort of your home.",
+                "From Noorani Qaida and Quran reading to Hifz and Tajweed, our lessons are personal, structured and flexible for families around the world.",
+            ],
+            "ctaLabel": "Start Your Learning Journey",
+        },
+        "facts": {
+            "eyebrow": "{site} AT A GLANCE",
+            "title": "Facts & Figures",
+            "subtitle": "Our learning community, teaching team and global reach.",
+        },
+        "why": {
+            "title": "Why Choose {site}?",
+            "subtitle": "A trusted platform for quality Quran education",
+        },
+        "parents": {
+            "eyebrow": "FAMILY STORIES",
+            "title": "What Parents Say",
+            "subtitle": "Hear from families about their learning journey with {site}.",
+        },
+        "community": {
+            "eyebrow": "GROW TOGETHER",
+            "title": "Become Part of Our Quran Learning Community",
+            "subtitle": "Begin a meaningful learning journey with caring teachers, flexible online classes and support for your family.",
+            "ctaLabel": "Join {site} →",
+        },
+        "footer": {
+            "copyright": "© {year} {site}. All rights reserved.",
+        },
+    }
+
+
+def materialize_home_sections(saved):
+    """Merge stored section copy with defaults. `{site}` placeholders stay raw for the client."""
+    defaults = default_home_sections()
+    saved = saved if isinstance(saved, dict) else {}
+    out = {}
+    for key, default in defaults.items():
+        src = saved.get(key)
+        if not isinstance(src, dict):
+            src = {}
+        merged = {}
+        for field, fallback in default.items():
+            value = src.get(field)
+            if field == "paragraphs":
+                if not isinstance(value, list):
+                    value = fallback
+                merged[field] = [p for p in value if isinstance(p, str) and p.strip()]
+            else:
+                if not isinstance(value, str) or not value.strip():
+                    value = fallback
+                merged[field] = value
+        out[key] = merged
+    return out
+
+
 def nested_settings(s):
     """Old getContent/saveSettings shape: nested contact/fees/trial/hero/site/kpis."""
     badges = s.hero_badges
@@ -280,10 +352,13 @@ def nested_settings(s):
         "site": {
             "brand": s.brand or "",
             "logoUrl": s.logo_url or "",
+            "logoDarkUrl": s.logo_dark_url or "",
+            "logoLightUrl": s.logo_light_url or "",
             "tagline": s.tagline or "",
             "newsLabel": s.news_label or "",
             "footerNote": s.footer_note or "",
         },
+        "sections": materialize_home_sections(s.home_sections),
         "kpis": {
             "students": s.kpi_students or "",
             "teachers": s.kpi_teachers or "",
@@ -357,13 +432,37 @@ def apply_nested_settings(s, o):
         if isinstance(st.get("brand"), str) and st["brand"].strip():
             s.brand = st["brand"].strip()[:60]
         if isinstance(st.get("logoUrl"), str):
-            s.logo_url = st["logoUrl"].strip()[:200]
+            s.logo_url = st["logoUrl"].strip()[:1000000]
+        if isinstance(st.get("logoDarkUrl"), str):
+            s.logo_dark_url = st["logoDarkUrl"].strip()[:1000000]
+        if isinstance(st.get("logoLightUrl"), str):
+            s.logo_light_url = st["logoLightUrl"].strip()[:1000000]
         if isinstance(st.get("tagline"), str):
             s.tagline = st["tagline"][:120]
         if isinstance(st.get("newsLabel"), str):
             s.news_label = st["newsLabel"][:40]
         if isinstance(st.get("footerNote"), str):
             s.footer_note = st["footerNote"][:120]
+    sections = o.get("sections")
+    if isinstance(sections, dict):
+        current = dict(s.home_sections) if isinstance(s.home_sections, dict) else {}
+        for key, spec in SECTION_SPECS.items():
+            payload = sections.get(key)
+            if not isinstance(payload, dict):
+                continue
+            target = dict(current.get(key) or {})
+            for field, limit in spec.items():
+                value = payload.get(field)
+                if field == "paragraphs":
+                    if isinstance(value, list):
+                        target[field] = [
+                            str(p).strip()[:limit[0]] for p in value[:limit[1]]
+                            if isinstance(p, str) and str(p).strip()
+                        ]
+                elif isinstance(value, str):
+                    target[field] = value.strip()[:limit]
+            current[key] = target
+        s.home_sections = current
     k = o.get("kpis") or {}
     if isinstance(k, dict):
         for key, attr in (("students", "kpi_students"), ("teachers", "kpi_teachers"),

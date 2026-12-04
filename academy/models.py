@@ -237,7 +237,10 @@ class SiteSettings(models.Model):
     tiktok = models.URLField(blank=True, default="")
     contact_email = models.EmailField(blank=True, default="")
     address = models.CharField(max_length=300, blank=True, default="")
-    logo_url = models.URLField(blank=True, default="")
+    logo_url = models.TextField(blank=True, default="")
+    logo_dark_url = models.TextField(blank=True, default="")
+    logo_light_url = models.TextField(blank=True, default="")
+    home_sections = models.JSONField(default=dict, blank=True)
 
     @classmethod
     def load(cls):

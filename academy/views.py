@@ -694,6 +694,48 @@ class SettingsView(APIView):
         return Response({"ok": True, "settings": nested_settings(s)})
 
 
+class ImageUploadView(APIView):
+    """Admin-only logo upload. Uses CLOUDINARY_URL when configured."""
+
+    permission_classes = [IsAdmin]
+
+    def post(self, request):
+        image = request.data.get("image") if isinstance(request.data, dict) else None
+        if (
+            not isinstance(image, str)
+            or not image.startswith("data:image/")
+            or len(image) > 7_000_000
+        ):
+            return Response({"error": "invalid_image"}, status=status.HTTP_400_BAD_REQUEST)
+        if not os.environ.get("CLOUDINARY_URL"):
+            return Response(
+                {"error": "image_upload_not_configured"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        try:
+            import cloudinary.uploader
+
+            result = cloudinary.uploader.upload(
+                image,
+                folder="quranmoallim/site",
+                resource_type="image",
+                overwrite=False,
+                timeout=15,
+            )
+        except Exception:
+            return Response(
+                {"error": "image_upload_failed"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        url = result.get("secure_url", "") if isinstance(result, dict) else ""
+        if not isinstance(url, str) or not url.startswith("https://"):
+            return Response(
+                {"error": "image_upload_failed"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return Response({"ok": True, "url": url})
+
+
 # ---------------------------------------------------------------- catalog (courses, packages, reviews, faqs...)
 
 class PublicReadMixin:

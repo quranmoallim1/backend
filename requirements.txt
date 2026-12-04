@@ -6,3 +6,4 @@ channels-redis>=4.2
 daphne>=4.1
 dj-database-url>=2.1
 psycopg2-binary>=2.9
+cloudinary>=1.40
