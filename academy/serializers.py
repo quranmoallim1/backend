@@ -58,11 +58,16 @@ class UserSerializer(serializers.ModelSerializer):
     active = serializers.SerializerMethodField()
     ts = serializers.SerializerMethodField()
     createdAt = serializers.SerializerMethodField()
+    profileImageUrl = serializers.SerializerMethodField()
+    profileImageVisible = serializers.SerializerMethodField()
+    defaultAvatar = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = ["id", "name", "email", "phone", "role", "parent", "studentId",
-                  "parentUid", "active", "ts", "createdAt", "password"]
+                  "parentUid", "active", "ts", "createdAt", "password",
+                  "profileImageUrl", "profileImageVisible", "defaultAvatar",
+                  ]
         read_only_fields = ["id", "createdAt", "ts"]
         extra_kwargs = {"parent": {"write_only": True}}
 
@@ -81,6 +86,21 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_createdAt(self, obj):
         return ms(obj.created_at)
+
+    def get_profileImageUrl(self, obj):
+        return obj.profile_image_url or ""
+
+    def get_profileImageVisible(self, obj):
+        return obj.profile_image_visible
+
+    def get_defaultAvatar(self, obj):
+        # Use TeacherProfile.gender to determine default avatar
+        if obj.role == "teacher":
+            prof = getattr(obj, "profile", None)
+            gender = (prof.gender or "M").upper() if prof else "M"
+            return f"teachers/{'maleTeacher' if gender == 'M' else 'femaleTeacher'}.png"
+        # For students/parents, return a generic default
+        return "images/default-avatar.png"
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
@@ -353,7 +373,9 @@ def nested_settings(s):
             "brand": s.brand or "",
             "logoUrl": s.logo_url or "",
             "logoDarkUrl": s.logo_dark_url or "",
-            "logoLightUrl": s.logo_light_url or "",
+            "logoLightWithTextUrl": s.logo_light_with_text_url or "",
+            "logoDarkWithTextUrl": s.logo_dark_with_text_url or "",
+            "faviconUrl": s.favicon_url or "",
             "tagline": s.tagline or "",
             "newsLabel": s.news_label or "",
             "footerNote": s.footer_note or "",
@@ -435,8 +457,12 @@ def apply_nested_settings(s, o):
             s.logo_url = st["logoUrl"].strip()[:1000000]
         if isinstance(st.get("logoDarkUrl"), str):
             s.logo_dark_url = st["logoDarkUrl"].strip()[:1000000]
-        if isinstance(st.get("logoLightUrl"), str):
-            s.logo_light_url = st["logoLightUrl"].strip()[:1000000]
+        if isinstance(st.get("logoLightWithTextUrl"), str):
+            s.logo_light_with_text_url = st["logoLightWithTextUrl"].strip()[:1000000]
+        if isinstance(st.get("logoDarkWithTextUrl"), str):
+            s.logo_dark_with_text_url = st["logoDarkWithTextUrl"].strip()[:1000000]
+        if isinstance(st.get("faviconUrl"), str):
+            s.favicon_url = st["faviconUrl"].strip()[:1000000]
         if isinstance(st.get("tagline"), str):
             s.tagline = st["tagline"][:120]
         if isinstance(st.get("newsLabel"), str):

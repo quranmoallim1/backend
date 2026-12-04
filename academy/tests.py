@@ -3237,7 +3237,7 @@ class SiteSettingsSectionTests(TestCase):
             "© {year} {site}. All rights reserved.",
         )
         self.assertEqual(settings["site"]["logoDarkUrl"], "")
-        self.assertEqual(settings["site"]["logoLightUrl"], "")
+        self.assertEqual(settings["site"]["logoLightWithTextUrl"], "")
 
     def test_admin_can_update_sections_and_logos_without_losing_defaults(self):
         client = self.admin_client()
@@ -3245,7 +3245,7 @@ class SiteSettingsSectionTests(TestCase):
             "site": {
                 "brand": "Al-Noor Academy",
                 "logoDarkUrl": "https://cdn.example.com/dark.png",
-                "logoLightUrl": "https://cdn.example.com/light.png",
+                "logoLightWithTextUrl": "https://cdn.example.com/light.png",
             },
             "sections": {
                 "about": {
@@ -3259,7 +3259,7 @@ class SiteSettingsSectionTests(TestCase):
         settings = response.json()["settings"]
         self.assertEqual(settings["site"]["brand"], "Al-Noor Academy")
         self.assertEqual(settings["site"]["logoDarkUrl"], "https://cdn.example.com/dark.png")
-        self.assertEqual(settings["site"]["logoLightUrl"], "https://cdn.example.com/light.png")
+        self.assertEqual(settings["site"]["logoLightWithTextUrl"], "https://cdn.example.com/light.png")
         self.assertEqual(
             settings["sections"]["about"]["paragraphs"],
             ["First paragraph.", "Second paragraph."],

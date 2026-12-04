@@ -47,6 +47,7 @@ urlpatterns = [
     path("content/", views.ContentView.as_view()),
     path("settings/", views.SettingsView.as_view()),
     path("upload-image/", views.ImageUploadView.as_view()),
+    path("profile-image/", views.ProfileImageUpdateView.as_view()),
     path("startup-setup/", views.StartupSetupView.as_view()),
     path("dashboard-guide/", views.DashboardGuideView.as_view()),
     path("cron/lesson-lifecycle/", views.LessonLifecycleCronView.as_view()),

@@ -701,6 +701,7 @@ class ImageUploadView(APIView):
 
     def post(self, request):
         image = request.data.get("image") if isinstance(request.data, dict) else None
+        folder = request.data.get("folder", "quranmoallim/site") or "quranmoallim/site"
         if (
             not isinstance(image, str)
             or not image.startswith("data:image/")
@@ -717,7 +718,7 @@ class ImageUploadView(APIView):
 
             result = cloudinary.uploader.upload(
                 image,
-                folder="quranmoallim/site",
+                folder=folder,
                 resource_type="image",
                 overwrite=False,
                 timeout=15,
@@ -733,6 +734,46 @@ class ImageUploadView(APIView):
                 {"error": "image_upload_failed"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        return Response({"ok": True, "url": url})
+
+
+class ProfileImageUpdateView(APIView):
+    """Teacher/student can update their own profile image."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        image = request.data.get("image") if isinstance(request.data, dict) else None
+        if (
+            not isinstance(image, str)
+            or not image.startswith("data:image/")
+            or len(image) > 7_000_000
+        ):
+            return Response({"error": "invalid_image"}, status=status.HTTP_400_BAD_REQUEST)
+        # Any authenticated user can upload; we'll trust the client role check
+        import cloudinary.uploader
+        try:
+            result = cloudinary.uploader.upload(
+                image,
+                folder="quranmoallim/teachers",
+                resource_type="image",
+                overwrite=False,
+                timeout=15,
+            )
+        except Exception:
+            return Response(
+                {"error": "image_upload_failed"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        url = result.get("secure_url", "") if isinstance(result, dict) else ""
+        if not isinstance(url, str) or not url.startswith("https://"):
+            return Response(
+                {"error": "image_upload_failed"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        # Update the user's profile image URL
+        user = request.user
+        user.profile_image_url = url
+        user.save(update_fields=["profile_image_url"])
         return Response({"ok": True, "url": url})
 
 

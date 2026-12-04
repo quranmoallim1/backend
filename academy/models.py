@@ -59,6 +59,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
+    profile_image_url = models.TextField(blank=True, default="")  # Cloudinary URL
+    profile_image_visible = models.BooleanField(default=True)  # show/hide on website
     created_at = models.DateTimeField(auto_now_add=True)
 
     USERNAME_FIELD = "email"
@@ -237,9 +239,11 @@ class SiteSettings(models.Model):
     tiktok = models.URLField(blank=True, default="")
     contact_email = models.EmailField(blank=True, default="")
     address = models.CharField(max_length=300, blank=True, default="")
-    logo_url = models.TextField(blank=True, default="")
-    logo_dark_url = models.TextField(blank=True, default="")
-    logo_light_url = models.TextField(blank=True, default="")
+    logo_url = models.TextField(blank=True, default="")  # main/logo logo
+    logo_dark_url = models.TextField(blank=True, default="")  # dark logo
+    logo_light_with_text_url = models.TextField(blank=True, default="")  # light logo with text
+    logo_dark_with_text_url = models.TextField(blank=True, default="")  # dark logo with text
+    favicon_url = models.TextField(blank=True, default="")  # favicon
     home_sections = models.JSONField(default=dict, blank=True)
 
     @classmethod
