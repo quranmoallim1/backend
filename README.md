@@ -89,6 +89,10 @@ No Docker, servers or containers are involved — these are managed services.
 | `BREVO_SENDER_NAME` | Optional display name, default `Noor-E-Quran` |
 | `CRON_SECRET` | Random secret used to authenticate the automatic class start/end cron |
 
+`NOORQURAN_DB_PATH` is only for local development and is ignored on Vercel.
+The admin and application require the hosted `DATABASE_URL`; configure it in
+Vercel and redeploy if `/admin/login/` reports a database connection error.
+
 The default frontend origin is built into `settings.py`. On Vercel,
 `https://[a-z0-9-]+.workers.dev` and `https://[a-z0-9-]+.pages.dev` are also
 allowed for Cloudflare preview deployments. Set `FRONTEND_ORIGIN` to the exact

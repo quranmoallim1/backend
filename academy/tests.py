@@ -3,7 +3,11 @@
 Run locally with:
     python manage.py test academy -v 2
 """
+import os
+import subprocess
+import sys
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 from asgiref.sync import async_to_sync
@@ -23,6 +27,52 @@ from .models import (
 from .access import parent_observer_student_uid, user_can_join_lesson
 from .routing import websocket_urlpatterns
 from .serializers import LessonSerializer
+
+
+class VercelDatabaseSettingsTests(TestCase):
+    def run_settings_check(self, code, **environment):
+        env = os.environ.copy()
+        env.update({
+            "VERCEL": "1",
+            "DATABASE_URL": "",
+            "POSTGRES_URL": "",
+            "POSTGRES_PRISMA_URL": "",
+        })
+        env.update(environment)
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=Path(__file__).resolve().parents[1],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_vercel_ignores_local_sqlite_path_and_requires_hosted_database(self):
+        result = self.run_settings_check(
+            "from django.core.exceptions import ImproperlyConfigured\n"
+            "try:\n"
+            "    import config.settings\n"
+            "except ImproperlyConfigured as exc:\n"
+            "    assert 'No database URL is configured' in str(exc)\n"
+            "else:\n"
+            "    raise AssertionError('Vercel unexpectedly selected SQLite')\n",
+            NOORQURAN_DB_PATH="/tmp/local.sqlite3",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_vercel_uses_hosted_database_even_if_local_path_is_set(self):
+        result = self.run_settings_check(
+            "import config.settings as settings\n"
+            "assert settings.DATABASES['default']['ENGINE'] == "
+            "'django.db.backends.postgresql'\n"
+            "assert settings.SQLITE_PATH == ''\n",
+            DATABASE_URL="postgres://user:password@db.example.com/academy",
+            NOORQURAN_DB_PATH="/tmp/local.sqlite3",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 def make_user(email, role, name, **extra):

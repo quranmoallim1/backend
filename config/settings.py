@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -117,25 +118,65 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"  # Vercel prefers ASGI (needed for WebSockets)
 
 # --- Database -------------------------------------------------------------
-# Locally: a writable SQLite file inside the project.
-# On Vercel / any host: DATABASE_URL from Vercel Postgres, Neon, Supabase, etc.
-DATABASE_URL = os.environ.get("DATABASE_URL")
-if DATABASE_URL:
-    DATABASES = {
-        "default": dj_database_url.config(
-            default=DATABASE_URL,
-            conn_max_age=60,
-            ssl_require=True,
-        )
-    }
-else:
-    DB_PATH = os.environ.get("NOORQURAN_DB_PATH") or str(BASE_DIR / "db.sqlite3")
+# Read the first non-empty value from the environment. Vercel's Postgres
+# integration exposes several names, so fall back if DATABASE_URL was not set
+# on this particular project.
+def _first_env(*names):
+    for name in names:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+DATABASE_URL = _first_env(
+    "DATABASE_URL",
+    "POSTGRES_URL",
+    "POSTGRES_PRISMA_URL",
+)
+
+# Local-only escape hatch: force a SQLite file even when DATABASE_URL is set.
+# Vercel must always use the hosted database because its filesystem is ephemeral.
+SQLITE_PATH = (
+    "" if ON_VERCEL else os.environ.get("NOORQURAN_DB_PATH", "").strip()
+)
+
+if SQLITE_PATH:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": DB_PATH,
+            "NAME": SQLITE_PATH,
         }
     }
+elif DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=60,
+            conn_health_checks=True,
+        )
+    }
+    # Most managed providers require TLS. Respect an sslmode already present
+    # in the URL (e.g. verify-full) instead of overriding it.
+    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+        DATABASES["default"].setdefault("OPTIONS", {}).setdefault(
+            "sslmode", "require"
+        )
+elif ON_VERCEL:
+    # Vercel's filesystem is read-only, so silently falling back to SQLite
+    # produces a confusing "unable to open database file" at runtime.
+    raise ImproperlyConfigured(
+        "No database URL is configured. Add DATABASE_URL to the Vercel "
+        "project's environment variables and redeploy."
+    )
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(BASE_DIR / "db.sqlite3"),
+        }
+    }
+
 
 AUTH_USER_MODEL = "academy.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
