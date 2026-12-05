@@ -13,7 +13,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.http import HttpResponseRedirect
 from django.shortcuts import reverse
 
-from .widgets import RichTextWidget
+from .widgets import CKEditorWidget
 from .models import (
     AccountRequest,
     Admission,
@@ -486,7 +486,7 @@ class LandingPageAdminForm(forms.ModelForm):
     class Meta:
         model = LandingPage
         fields = "__all__"
-        widgets = {"body": RichTextWidget(attrs={"rows": 18})}
+        widgets = {"body": CKEditorWidget(attrs={"rows": 18})}
 
 
 @admin.register(LandingPage)
@@ -505,6 +505,7 @@ class LandingPageAdmin(BaseAdmin):
             "fields": ("body",),
             "description": (
                 "HTML source editing: enabled. "
+                "Plain text can be pasted or typed directly. "
                 "CSS inside body: avoid — all styling should be site-level. "
                 "Custom CSS file: recommended — use the site stylesheet, not per-page. "
                 "JavaScript inside body: kept disabled (automatically stripped). "

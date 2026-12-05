@@ -1,0 +1,8 @@
+.landing-page-ckeditor .ck-editor__editable {
+  min-height: 280px;
+  max-height: 70vh;
+}
+
+.landing-page-ckeditor .ck-editor__editable:focus {
+  outline: 2px solid var(--primary, #79aec8);
+}

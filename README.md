@@ -31,6 +31,24 @@ Open **http://127.0.0.1:8000/api/content/** and **/admin/**. The database is
 `db.sqlite3` in this folder; channels use a local in-memory layer, so no Redis
 is needed. This is why the earlier Docker setup is gone: nothing to install.
 
+## Landing-page editor
+
+The LandingPage admin uses a self-hosted CKEditor 5 build for its `body` field
+only. This application is licensed under GPL-2.0-or-later; see `COPYING.GPL`
+and `THIRD_PARTY_NOTICES.md`. The editor supports rich text, HTML source
+editing, and plain-text paste. Public rendering still passes page bodies
+through the frontend Worker's HTML allow-list sanitizer.
+
+The generated editor assets are committed under `academy/static/academy/`.
+After changing `academy/ckeditor/editor.js` or `editor.css`, rebuild them with:
+
+```bash
+npm ci
+npm run build:ckeditor
+```
+
+No LandingPage records or database schema changes are required.
+
 ---
 
 ## 2. Deploy to Vercel with GitHub

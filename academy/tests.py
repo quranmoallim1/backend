@@ -3909,10 +3909,16 @@ class AdminOrganizationTests(TestCase):
         res = self.client.get(
             reverse("admin:academy_landingpage_change", args=[page.pk]))
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertContains(res, 'data-richtext="true"')
-        self.assertContains(res, "academy/richtext.js")
-        self.assertContains(res, "academy/richtext.css")
+        self.assertContains(res, 'data-ckeditor5="true"')
+        self.assertContains(res, "academy/ckeditor5.js")
+        self.assertContains(res, "academy/ckeditor5.css")
         self.assertContains(res, "keywords")
+
+    def test_ckeditor_is_limited_to_landing_pages(self):
+        res = self.client.get(reverse("admin:academy_page_add"))
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertNotContains(res, 'data-ckeditor5="true"')
+        self.assertNotContains(res, "academy/ckeditor5.js")
 
     def test_site_settings_changelist_opens_the_singleton(self):
         settings_obj = SiteSettings.load()

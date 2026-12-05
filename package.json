@@ -1,0 +1,14 @@
+{
+  "name": "quran-moallim-ckeditor-build",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "scripts": {
+    "build:ckeditor": "esbuild academy/ckeditor/editor.js --bundle --minify --legal-comments=inline --outfile=academy/static/academy/ckeditor5.js"
+  },
+  "dependencies": {
+    "ckeditor5": "49.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
