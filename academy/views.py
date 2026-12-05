@@ -738,8 +738,8 @@ class ImageUploadView(APIView):
 
 
 class ProfileImageUpdateView(APIView):
-    """Teacher/student can update their own profile image."""
-    permission_classes = [AllowAny]
+    """Authenticated users can update their own profile image."""
+    permission_classes = [IsAuthenticated]
 
     def post(self, request):
         image = request.data.get("image") if isinstance(request.data, dict) else None
@@ -749,12 +749,17 @@ class ProfileImageUpdateView(APIView):
             or len(image) > 7_000_000
         ):
             return Response({"error": "invalid_image"}, status=status.HTTP_400_BAD_REQUEST)
-        # Any authenticated user can upload; we'll trust the client role check
-        import cloudinary.uploader
+        if not os.environ.get("CLOUDINARY_URL"):
+            return Response(
+                {"error": "image_upload_not_configured"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         try:
+            import cloudinary.uploader
+
             result = cloudinary.uploader.upload(
                 image,
-                folder="quranmoallim/teachers",
+                folder="quranmoallim/profiles/%s" % request.user.role,
                 resource_type="image",
                 overwrite=False,
                 timeout=15,

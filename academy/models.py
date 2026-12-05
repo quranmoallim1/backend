@@ -79,6 +79,7 @@ class Course(models.Model):
     slug = models.SlugField(max_length=40, unique=True)
     name = models.CharField(max_length=120, unique=True)
     desc = models.TextField(blank=True, default="")
+    image_url = models.TextField(blank=True, default="")
     level = models.CharField(max_length=60, blank=True, default="")
     dur = models.CharField(max_length=60, blank=True, default="")
     fee = models.PositiveIntegerField(default=0)

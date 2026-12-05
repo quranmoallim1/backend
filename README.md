@@ -88,7 +88,7 @@ No Docker, servers or containers are involved — these are managed services.
 | `BREVO_SENDER_EMAIL` | The single sender address you verified in Brevo |
 | `BREVO_SENDER_NAME` | Optional display name, default `Noor-E-Quran` |
 | `CRON_SECRET` | Random secret used to authenticate the automatic class start/end cron |
-| `CLOUDINARY_URL` | Optional `cloudinary://API_KEY:API_SECRET@CLOUD_NAME`; enables hosted logo uploads |
+| `CLOUDINARY_URL` | Optional `cloudinary://API_KEY:API_SECRET@CLOUD_NAME`; enables hosted logo, profile and course image uploads |
 
 `NOORQURAN_DB_PATH` is only for local development and is ignored on Vercel.
 The admin and application require the hosted `DATABASE_URL`; configure it in

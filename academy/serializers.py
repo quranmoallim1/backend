@@ -94,13 +94,7 @@ class UserSerializer(serializers.ModelSerializer):
         return obj.profile_image_visible
 
     def get_defaultAvatar(self, obj):
-        # Use TeacherProfile.gender to determine default avatar
-        if obj.role == "teacher":
-            prof = getattr(obj, "profile", None)
-            gender = (prof.gender or "M").upper() if prof else "M"
-            return f"teachers/{'maleTeacher' if gender == 'M' else 'femaleTeacher'}.png"
-        # For students/parents, return a generic default
-        return "images/default-avatar.png"
+        return "/assets/img/avatar.png"
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
@@ -135,6 +129,10 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
         return {
             "id": "t-%d" % obj.id,
             "name": obj.display_name(),
+            "profileImageUrl": (
+                obj.user.profile_image_url or "/assets/img/avatar.png"
+                if obj.user_id else "/assets/img/avatar.png"
+            ),
             "spec": obj.spec or "",
             "exp": obj.exp or "",
             "edu": obj.edu or "",
@@ -182,10 +180,11 @@ class TeacherProfileChangeSerializer(serializers.ModelSerializer):
 
 class CourseSerializer(serializers.ModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True)
+    imageUrl = serializers.CharField(source="image_url", required=False, allow_blank=True)
 
     class Meta:
         model = Course
-        fields = ["slug", "name", "desc", "level", "dur", "fee", "active"]
+        fields = ["slug", "name", "desc", "imageUrl", "level", "dur", "fee", "active"]
 
     def to_representation(self, obj):
         data = super().to_representation(obj)

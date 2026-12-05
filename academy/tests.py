@@ -3336,6 +3336,60 @@ class ImageUploadViewTests(TestCase):
         upload.assert_called_once()
 
 
+class ProfileAndCourseImageTests(TestCase):
+    @mock.patch.dict(os.environ, {"CLOUDINARY_URL": "cloudinary://key:secret@demo"})
+    @mock.patch("cloudinary.uploader.upload")
+    def test_every_account_role_can_update_its_own_profile_image(self, upload):
+        upload.return_value = {
+            "secure_url": "https://res.cloudinary.com/demo/image/upload/profile.png",
+        }
+        for role in ("teacher", "student", "admin", "parent"):
+            with self.subTest(role=role):
+                user = make_user("%s-image@example.com" % role, role, role.title())
+                client = APIClient()
+                client.force_authenticate(user)
+                response = client.post(
+                    "/api/profile-image/",
+                    {"image": "data:image/png;base64,AA=="},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 200, response.json())
+                user.refresh_from_db()
+                self.assertEqual(
+                    user.profile_image_url,
+                    "https://res.cloudinary.com/demo/image/upload/profile.png",
+                )
+                self.assertEqual(
+                    upload.call_args.kwargs["folder"],
+                    "quranmoallim/profiles/%s" % role,
+                )
+
+    def test_profile_image_upload_requires_authentication(self):
+        response = APIClient().post(
+            "/api/profile-image/",
+            {"image": "data:image/png;base64,AA=="},
+            format="json",
+        )
+        self.assertIn(response.status_code, (401, 403))
+
+    def test_admin_can_save_course_image_url(self):
+        admin = make_user("course-image-admin@example.com", "admin", "Course Admin")
+        course = Course.objects.create(name="Image Course")
+        client = APIClient()
+        client.force_authenticate(admin)
+        response = client.patch(
+            "/api/courses/%s/" % course.slug,
+            {"imageUrl": "https://res.cloudinary.com/demo/image/upload/course.png"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.json())
+        course.refresh_from_db()
+        self.assertEqual(
+            course.image_url,
+            "https://res.cloudinary.com/demo/image/upload/course.png",
+        )
+
+
 class ProductionLearningJourneyTests(TestCase):
     """Exercise the customer journey across the same REST endpoints used by the UI."""
 
