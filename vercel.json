@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "django",
+  "fluid": true,
+  "buildCommand": "python build.py",
+  "functions": {
+    "config/asgi.py": {
+      "maxDuration": 300
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/lesson-lifecycle/",
+      "schedule": "0 0 * * *"
+    }
+  ]
+}
