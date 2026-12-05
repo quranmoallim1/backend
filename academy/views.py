@@ -820,6 +820,8 @@ class CourseViewSet(PublicReadMixin, viewsets.ModelViewSet):
 class PackageViewSet(PublicReadMixin, viewsets.ModelViewSet):
     queryset = Package.objects.prefetch_related("slots", "slots__teacher", "course").all().order_by("id")
     serializer_class = PackageSerializer
+    lookup_field = "slug"
+    lookup_url_kwarg = "pk"
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -875,6 +877,7 @@ class PackageViewSet(PublicReadMixin, viewsets.ModelViewSet):
         course = self._resolve_course(self.request.data)
         pkg = serializer.save(slug=slug or None, course=course)
         self._save_slots(pkg, self.request.data.get("slots"))
+        policy.ensure_package_slots(pkg)
 
     def perform_update(self, serializer):
         slug = str(self.request.data.get("id") or "").strip()[:40]
@@ -887,6 +890,7 @@ class PackageViewSet(PublicReadMixin, viewsets.ModelViewSet):
         pkg = serializer.save(**kwargs)
         if "slots" in self.request.data:
             self._save_slots(pkg, self.request.data.get("slots"))
+        policy.ensure_package_slots(pkg)
 
 
 class ReviewViewSet(PublicReadMixin, viewsets.ModelViewSet):

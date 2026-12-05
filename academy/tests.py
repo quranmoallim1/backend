@@ -3643,3 +3643,83 @@ class StartupSetupWizardTests(TestCase):
         client.force_authenticate(parent)
         response = client.get("/api/startup-setup/")
         self.assertEqual(response.status_code, 403)
+
+
+class LoginErrorDifferentiationTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_unknown_email_reports_email_not_registered(self):
+        res = APIClient().post("/api/auth/login/", {
+            "email": "nobody-registered@example.com", "password": "secret12",
+        }, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["error"], "email_not_registered")
+
+    def test_wrong_password_reports_wrong_password(self):
+        make_user("known-login@example.com", "parent", "Known Parent")
+        res = APIClient().post("/api/auth/login/", {
+            "email": "known-login@example.com", "password": "not-the-password",
+        }, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["error"], "wrong_password")
+
+    def test_unknown_student_id_reports_student_id_not_found(self):
+        res = APIClient().post("/api/auth/login/", {
+            "email": "NQ-NOTFOUND1", "password": "secret12",
+        }, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["error"], "student_id_not_found")
+
+
+class DefaultPackageSlotTests(TestCase):
+    def setUp(self):
+        self.admin = make_user(
+            "package-slots-admin@example.com", "admin", "Package Admin", is_staff=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def test_new_package_gets_default_timetable_slots(self):
+        res = self.client.post("/api/packages/", {
+            "name": "Fresh Plan", "price": 40, "durationMin": 45,
+        }, format="json")
+        self.assertEqual(res.status_code, 201, res.json())
+        pkg = Package.objects.get(slug=res.json()["id"])
+        slots = list(pkg.slots.filter(active=True).order_by("order"))
+        self.assertEqual([s.weekday for s in slots], [0, 2, 4])
+        self.assertTrue(all(s.duration_min == 45 for s in slots))
+
+    def test_existing_package_without_slots_gets_defaults_on_save(self):
+        pkg = Package.objects.create(
+            name="Bare Plan", slug="bare-plan", price=30, duration_min=30)
+        self.assertFalse(pkg.slots.exists())
+        res = self.client.patch("/api/packages/%s/" % pkg.slug, {
+            "name": "Bare Plan", "price": 35, "durationMin": 30, "slots": [],
+        }, format="json")
+        self.assertEqual(res.status_code, 200, res.json())
+        self.assertEqual(pkg.slots.filter(active=True).count(), 3)
+
+
+class FixedPackageRegistrationTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.course = Course.objects.create(name="Qaida Basics", slug="qaida-basics")
+        # Deliberately no PackageSlot rows: this used to dead-end registration.
+        self.pkg = Package.objects.create(
+            name="No Slot Plan", slug="no-slot-plan", price=30,
+            duration_min=30, course=self.course)
+
+    def test_fixed_signup_without_slots_still_creates_a_timetable(self):
+        res = APIClient().post("/api/auth/family-signup/", {
+            "kind": "self", "name": "Kid No Slot", "email": "kid-noslot@example.com",
+            "password": "secret12", "course": self.course.name,
+            "package": self.pkg.slug,
+        }, format="json")
+        self.assertEqual(res.status_code, 200, res.json())
+        adm = Admission.objects.get(code=res.json()["students"][0]["id"])
+        self.assertEqual(adm.package_id, self.pkg.pk)
+        self.assertTrue(self.pkg.slots.filter(active=True).exists())
+        request = ClassRequest.objects.get(admission=adm)
+        self.assertGreater(request.slots.count(), 0)
+        self.assertTrue(Lesson.objects.filter(admission=adm).exists())
+

@@ -418,7 +418,7 @@ def setup_admission_package(adm, course_name, package_id=None, custom=False, cus
     pkg = resolve_package(package_id, course or adm.course)
     if not pkg:
         return None, "bad_package"
-    slots = list(pkg.slots.filter(active=True).select_related("teacher").order_by("order", "id"))
+    slots = list(policy.ensure_package_slots(pkg).select_related("teacher"))
     adm.package = pkg
     adm.package_mode = "fixed"
     adm.package_snapshot = package_snapshot(pkg)
@@ -770,12 +770,18 @@ class LoginView(APIView):
         user = None
         if raw.upper().startswith("NQ-"):
             adm = Admission.objects.filter(code__iexact=raw).select_related("user").first()
-            if adm and adm.user.check_password(pw):
-                user = adm.user
+            if not adm:
+                return Response({"error": "student_id_not_found"}, status=400)
+            if not adm.user.check_password(pw):
+                return Response({"error": "wrong_password"}, status=400)
+            user = adm.user
         else:
             u = User.objects.filter(email__iexact=raw).first()
-            if u and u.check_password(pw):
-                user = u
+            if not u:
+                return Response({"error": "email_not_registered"}, status=400)
+            if not u.check_password(pw):
+                return Response({"error": "wrong_password"}, status=400)
+            user = u
         if not user:
             return Response({"error": "bad_login"}, status=400)
         if not user.is_active:

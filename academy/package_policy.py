@@ -9,11 +9,63 @@ from datetime import datetime, time, timedelta, timezone as dt_timezone
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Admission, ClassRequest, Invoice, Lesson, SiteSettings, User
+from .models import Admission, ClassRequest, Invoice, Lesson, PackageSlot, SiteSettings, User
 
 PAYMENT_GRACE_DAYS = 3
 DEFAULT_LOCK_DAYS = 30
 WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+# Sensible fallback timetable so a fixed package is always startable.
+DEFAULT_SLOT_WEEKDAYS = (0, 2, 4)  # Mon, Wed, Fri
+DEFAULT_SLOT_TIME = "17:00"
+
+
+def default_slot_specs(pkg=None):
+    """Return the default weekly timetable rows for a fixed package."""
+    try:
+        dur = max(15, min(180, int(getattr(pkg, "duration_min", 0) or 30)))
+    except (TypeError, ValueError):
+        dur = 30
+    return [{
+        "weekday": weekday,
+        "startTime": DEFAULT_SLOT_TIME,
+        "durationMin": dur,
+        "label": "%s %s" % (WEEKDAY_NAMES[weekday], DEFAULT_SLOT_TIME),
+    } for weekday in DEFAULT_SLOT_WEEKDAYS]
+
+
+def ensure_package_slots(pkg, specs=None):
+    """Guarantee a fixed package has at least one active timetable slot.
+
+    A package with no slots previously produced a class request that could
+    never be scheduled, which left students stuck right after registration.
+    Returns the active slots queryset.
+    """
+    if not pkg:
+        return PackageSlot.objects.none()
+    existing = PackageSlot.objects.filter(package=pkg, active=True).order_by("order", "id")
+    if existing.exists():
+        return existing
+    for i, spec in enumerate(specs or default_slot_specs(pkg)):
+        if not isinstance(spec, dict):
+            continue
+        try:
+            weekday = max(0, min(6, int(spec.get("weekday", 0))))
+        except (TypeError, ValueError):
+            weekday = 0
+        try:
+            dur = max(0, min(180, int(spec.get("durationMin") or spec.get("duration_min") or
+                                         getattr(pkg, "duration_min", 0) or 30)))
+        except (TypeError, ValueError):
+            dur = 30
+        PackageSlot.objects.create(
+            package=pkg,
+            weekday=weekday,
+            start_time=str(spec.get("startTime") or spec.get("start_time") or DEFAULT_SLOT_TIME)[:16],
+            duration_min=dur,
+            label=str(spec.get("label") or "")[:120],
+            order=i,
+        )
+    return PackageSlot.objects.filter(package=pkg, active=True).order_by("order", "id")
 
 
 def _notify(user, kind, text):
