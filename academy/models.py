@@ -303,8 +303,7 @@ class NewsItem(models.Model):
 
 
 class Page(models.Model):
-    SLUG_CHOICES = [("terms", "Terms & Conditions"), ("privacy", "Privacy Policy"), ("refund", "Fee & Refund Policy")]
-    slug = models.CharField(max_length=16, choices=SLUG_CHOICES, unique=True)
+    slug = models.SlugField(max_length=80, unique=True)
     title = models.CharField(max_length=120)
     body = models.TextField(blank=True, default="")
     custom = models.BooleanField(default=False)

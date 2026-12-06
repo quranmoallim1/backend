@@ -24,7 +24,7 @@ from rest_framework.test import APIClient
 
 from .models import (
     AccountRequest, Admission, Assignment, Attempt, Booking, Cert, ClassRequest, ClassSlot, Course, Invoice,
-    LandingPage, Lesson, Material, Notification, Package, PackageSlot, Payroll, Quiz, Review, TeacherInterest, TeacherProfile,
+    LandingPage, Lesson, Material, Notification, Package, PackageSlot, Page, Payroll, Quiz, Review, TeacherInterest, TeacherProfile,
     TeacherProfileChange, SiteSettings, StartupSetup, User,
 )
 from .access import parent_observer_student_uid, user_can_join_lesson
@@ -390,6 +390,51 @@ class CoursePageFieldsTests(TestCase):
         self.assertEqual(course.tagline, "Memorise the whole Quran")
         self.assertEqual(course.meta_description,
                          "Structured Hifz plan with one-to-one teachers.")
+
+
+class PageManagementTests(TestCase):
+    def setUp(self):
+        self.admin = make_user("page-admin@example.com", "admin", "Admin", is_staff=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def test_seed_legal_pages_are_available_to_the_website_manager(self):
+        pages = {page.slug: page for page in Page.objects.all()}
+        self.assertTrue({"terms", "privacy", "refund"}.issubset(pages))
+        self.assertTrue(pages["terms"].body)
+        content = APIClient().get("/api/content/").json()
+        self.assertTrue({"terms", "privacy", "refund"}.issubset(
+            {page["slug"] for page in content["pages"]}))
+
+    def test_admin_can_create_custom_legal_page_and_public_users_can_read_it(self):
+        response = self.client.post("/api/pages/", {
+            "slug": "accessibility-policy",
+            "title": "Accessibility Policy",
+            "body": "We aim to make our services accessible.",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["id"], "accessibility-policy")
+        self.assertTrue(response.json()["custom"])
+
+        public = APIClient().get("/api/pages/accessibility-policy/")
+        self.assertEqual(public.status_code, 200, public.content)
+        self.assertEqual(public.json()["title"], "Accessibility Policy")
+
+        updated = self.client.put("/api/pages/accessibility-policy/", {
+            "slug": "accessibility-policy",
+            "title": "Accessibility",
+            "body": "Updated policy text.",
+        }, format="json")
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["body"], "Updated policy text.")
+
+    def test_non_admin_cannot_create_legal_page(self):
+        response = APIClient().post("/api/pages/", {
+            "slug": "unauthorized",
+            "title": "Unauthorized",
+            "body": "Should not be saved.",
+        }, format="json")
+        self.assertEqual(response.status_code, 401)
 
 
 class LandingPageTests(TestCase):

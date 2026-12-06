@@ -972,12 +972,15 @@ class PageViewSet(PublicReadMixin, viewsets.ModelViewSet):
     lookup_field = "slug"
     lookup_url_kwarg = "pk"
 
+    def update(self, request, *args, **kwargs):
+        kwargs["partial"] = True
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
-        data = dict(self.request.data)
-        data["custom"] = True
-        ser = self.get_serializer(self.get_object(), data=data, partial=True)
-        ser.is_valid(raise_exception=True)
-        ser.save()
+        serializer.save(custom=True)
+
+    def perform_create(self, serializer):
+        serializer.save(custom=True)
 
 
 class LandingPageViewSet(PublicReadMixin, viewsets.ModelViewSet):
