@@ -1,0 +1,7 @@
+.academy-cloudinary-image-widget{max-width:560px}
+.academy-cloudinary-image-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.academy-cloudinary-image-file{max-width:100%}
+.academy-cloudinary-image-preview{margin-top:8px}
+.academy-cloudinary-image-preview img{display:block;max-width:100%;max-height:240px;border-radius:6px;object-fit:contain}
+.academy-cloudinary-image-widget [hidden]{display:none!important}
+.academy-cloudinary-image-status{display:block;margin-top:5px}

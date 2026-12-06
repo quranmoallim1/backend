@@ -18,3 +18,13 @@ class CKEditorWidget(forms.Textarea):
     class Media:
         css = {"all": ("academy/ckeditor5.css",)}
         js = ("academy/ckeditor5.js",)
+
+
+class CloudinaryImageWidget(forms.HiddenInput):
+    """Stores the uploaded Cloudinary URL while presenting an image picker."""
+
+    template_name = "academy/widgets/cloudinary_image.html"
+
+    class Media:
+        css = {"all": ("academy/cloudinary_image.css",)}
+        js = ("academy/cloudinary_image.js",)

@@ -1,0 +1,21 @@
+<div class="academy-cloudinary-image-widget"
+     data-upload-url="/api/upload-image/"
+     data-cloudinary-folder="quranmoallim/landing-pages">
+  <input type="{{ widget.type }}"
+         name="{{ widget.name }}"
+         value="{{ widget.value|default_if_none:'' }}"
+         {% include "django/forms/widgets/attrs.html" %}>
+  <div class="academy-cloudinary-image-actions">
+    <input type="file" class="academy-cloudinary-image-file" accept="image/*"
+           aria-label="Choose featured image">
+    <button type="button" class="button academy-cloudinary-image-remove"
+            {% if not widget.value %}hidden{% endif %}>Remove image</button>
+  </div>
+  <p class="help">Choose an image up to 5 MB. It will upload to Cloudinary automatically.</p>
+  <div class="academy-cloudinary-image-preview"
+       {% if not widget.value %}hidden{% endif %}>
+    <img src="{{ widget.value|default_if_none:'' }}" alt="Featured image preview"
+         loading="lazy">
+  </div>
+  <span class="academy-cloudinary-image-status" role="status" aria-live="polite"></span>
+</div>

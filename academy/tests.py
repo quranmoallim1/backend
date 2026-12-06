@@ -442,6 +442,7 @@ class LandingPageTests(TestCase):
             "metaTitle": "Online Quran Classes UK",
             "metaDescription": "One-to-one Quran classes for UK families.",
             "keywords": "online quran classes uk, tajweed, hifz",
+            "imageUrl": "https://res.cloudinary.com/demo/image/upload/landing.png",
             "active": True,
         }, format="json")
         self.assertEqual(res.status_code, 200, res.content)
@@ -449,11 +450,17 @@ class LandingPageTests(TestCase):
         self.assertIn("<strong>Qualified</strong>", page.body)
         self.assertEqual(page.meta_title, "Online Quran Classes UK")
         self.assertEqual(page.keywords, "online quran classes uk, tajweed, hifz")
+        self.assertEqual(
+            page.image_url,
+            "https://res.cloudinary.com/demo/image/upload/landing.png")
 
         public = APIClient().get("/api/landing-pages/quran-classes-uk/")
         self.assertEqual(public.status_code, 200)
         self.assertEqual(public.json()["metaTitle"], "Online Quran Classes UK")
         self.assertEqual(public.json()["keywords"], "online quran classes uk, tajweed, hifz")
+        self.assertEqual(
+            public.json()["imageUrl"],
+            "https://res.cloudinary.com/demo/image/upload/landing.png")
 
     def test_new_page_slug_is_generated_from_title(self):
         res = self.client.post("/api/landing-pages/", {
@@ -3463,6 +3470,42 @@ class ImageUploadViewTests(TestCase):
         )
         upload.assert_called_once()
 
+    @mock.patch.dict(os.environ, {"CLOUDINARY_URL": "cloudinary://key:secret@demo"})
+    @mock.patch("cloudinary.uploader.upload")
+    def test_admin_session_can_upload_landing_featured_image(self, upload):
+        upload.return_value = {
+            "secure_url": "https://res.cloudinary.com/demo/image/upload/landing.png",
+        }
+        admin = make_user(
+            "landing-image-admin@example.com", "admin", "Landing Image Admin", is_staff=True)
+        admin.set_password("Landing-image-pass-123")
+        admin.save(update_fields=["password"])
+        client = APIClient(enforce_csrf_checks=True)
+        self.assertTrue(client.login(
+            username=admin.email, password="Landing-image-pass-123"))
+        admin_page = client.get(reverse("admin:index"))
+        csrf_cookie = client.cookies.get("csrftoken")
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertIsNotNone(csrf_cookie)
+
+        response = client.post(
+            "/api/upload-image/",
+            {
+                "image": "data:image/png;base64,AA==",
+                "folder": "quranmoallim/landing-pages",
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_cookie.value,
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.assertEqual(
+            response.json()["url"],
+            "https://res.cloudinary.com/demo/image/upload/landing.png",
+        )
+        self.assertEqual(
+            upload.call_args.kwargs["folder"], "quranmoallim/landing-pages")
+
 
 class ProfileAndCourseImageTests(TestCase):
     @mock.patch.dict(os.environ, {"CLOUDINARY_URL": "cloudinary://key:secret@demo"})
@@ -3912,6 +3955,14 @@ class AdminOrganizationTests(TestCase):
         self.assertContains(res, 'data-ckeditor5="true"')
         self.assertContains(res, "academy/ckeditor5.js")
         self.assertContains(res, "academy/ckeditor5.css")
+        self.assertContains(res, "academy/cloudinary_image.js")
+        self.assertContains(res, "academy/cloudinary_image.css")
+        self.assertContains(res, "Choose featured image")
+        self.assertContains(res, 'data-cloudinary-folder="quranmoallim/landing-pages"')
+        self.assertContains(res, 'type="hidden"')
+        self.assertContains(res, 'name="image_url"')
+        self.assertContains(res, 'class="academy-cloudinary-image-file"')
+        self.assertNotContains(res, 'type="text" name="image_url"')
         self.assertContains(res, "keywords")
 
     def test_ckeditor_is_limited_to_landing_pages(self):
@@ -3919,6 +3970,12 @@ class AdminOrganizationTests(TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertNotContains(res, 'data-ckeditor5="true"')
         self.assertNotContains(res, "academy/ckeditor5.js")
+
+    def test_cloudinary_image_widget_is_limited_to_landing_pages(self):
+        res = self.client.get(reverse("admin:academy_page_add"))
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertNotContains(res, "academy/cloudinary_image.js")
+        self.assertNotContains(res, "academy-cloudinary-image-widget")
 
     def test_site_settings_changelist_opens_the_singleton(self):
         settings_obj = SiteSettings.load()

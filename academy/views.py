@@ -10,6 +10,7 @@ from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers, status, viewsets
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -697,8 +698,9 @@ class SettingsView(APIView):
 
 
 class ImageUploadView(APIView):
-    """Admin-only logo upload. Uses CLOUDINARY_URL when configured."""
+    """Admin-only image upload. Uses CLOUDINARY_URL when configured."""
 
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
     permission_classes = [IsAdmin]
 
     def post(self, request):

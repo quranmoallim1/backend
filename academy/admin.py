@@ -13,7 +13,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.http import HttpResponseRedirect
 from django.shortcuts import reverse
 
-from .widgets import CKEditorWidget
+from .widgets import CKEditorWidget, CloudinaryImageWidget
 from .models import (
     AccountRequest,
     Admission,
@@ -486,7 +486,11 @@ class LandingPageAdminForm(forms.ModelForm):
     class Meta:
         model = LandingPage
         fields = "__all__"
-        widgets = {"body": CKEditorWidget(attrs={"rows": 18})}
+        widgets = {
+            "body": CKEditorWidget(attrs={"rows": 18}),
+            "image_url": CloudinaryImageWidget(),
+        }
+        labels = {"image_url": "Featured image"}
 
 
 @admin.register(LandingPage)
@@ -509,7 +513,7 @@ class LandingPageAdmin(BaseAdmin):
                 "CSS inside body: avoid — all styling should be site-level. "
                 "Custom CSS file: recommended — use the site stylesheet, not per-page. "
                 "JavaScript inside body: kept disabled (automatically stripped). "
-                "Image uploads: enabled via the image_url field. "
+                "Choose a featured image to upload it to Cloudinary; the URL is saved automatically. "
                 "Links and buttons: enabled — use the toolbar links button."
             ),
         }),
