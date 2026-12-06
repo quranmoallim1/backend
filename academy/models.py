@@ -8,6 +8,7 @@ import string
 from functools import partial
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
@@ -90,6 +91,12 @@ class Course(models.Model):
     image_url = models.TextField(blank=True, default="")
     level = models.CharField(max_length=60, blank=True, default="")
     dur = models.CharField(max_length=60, blank=True, default="")
+    class_duration_min = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1)]
+    )
+    days_per_week = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(7)]
+    )
     fee = models.PositiveIntegerField(default=0)
     active = models.BooleanField(default=True)
 

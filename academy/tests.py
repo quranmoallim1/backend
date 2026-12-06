@@ -353,6 +353,31 @@ class CoursePageFieldsTests(TestCase):
         self.assertEqual(course.outcomes, "")
         self.assertEqual(course.meta_title, "")
         self.assertEqual(course.meta_description, "")
+        self.assertIsNone(course.class_duration_min)
+        self.assertIsNone(course.days_per_week)
+
+    def test_course_schedule_details_are_admin_editable_and_public(self):
+        course = Course.objects.create(name="Hifz Program")
+        res = self.client.patch("/api/courses/%s/" % course.slug, {
+            "classDurationMin": 45,
+            "daysPerWeek": 4,
+            "level": "Beginner",
+        }, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        course.refresh_from_db()
+        self.assertEqual(course.class_duration_min, 45)
+        self.assertEqual(course.days_per_week, 4)
+
+        public = APIClient().get("/api/courses/%s/" % course.slug)
+        self.assertEqual(public.status_code, 200, public.content)
+        self.assertEqual(public.json()["classDurationMin"], 45)
+        self.assertEqual(public.json()["daysPerWeek"], 4)
+        self.assertEqual(public.json()["level"], "Beginner")
+
+        invalid = self.client.patch("/api/courses/%s/" % course.slug, {
+            "daysPerWeek": 8,
+        }, format="json")
+        self.assertEqual(invalid.status_code, 400, invalid.content)
 
     def test_admin_can_save_and_public_can_read_page_fields(self):
         res = self.client.post("/api/courses/", {

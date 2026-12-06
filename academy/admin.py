@@ -190,13 +190,13 @@ class AccountRequestAdmin(BaseAdmin):
 
 @admin.register(Course)
 class CourseAdmin(BaseAdmin):
-    list_display = ("name", "level", "dur", "fee", "active", "slug")
+    list_display = ("name", "level", "dur", "class_duration_min", "days_per_week", "fee", "active", "slug")
     list_filter = ("active", "level")
     search_fields = ("name", "slug", "desc")
     prepopulated_fields = {"slug": ("name",)}
     fieldsets = (
         (None, {"fields": ("name", "slug", "tagline", "desc", "level", "dur",
-                           "fee", "image_url", "active")}),
+                           "class_duration_min", "days_per_week", "fee", "image_url", "active")}),
         ("Course page content", {"fields": ("overview", "outcomes")}),
         ("SEO", {"fields": ("meta_title", "meta_description")}),
     )

@@ -181,6 +181,12 @@ class TeacherProfileChangeSerializer(serializers.ModelSerializer):
 
 class CourseSerializer(serializers.ModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True)
+    classDurationMin = serializers.IntegerField(
+        source="class_duration_min", required=False, allow_null=True, min_value=1
+    )
+    daysPerWeek = serializers.IntegerField(
+        source="days_per_week", required=False, allow_null=True, min_value=1, max_value=7
+    )
     imageUrl = serializers.CharField(source="image_url", required=False, allow_blank=True)
     metaTitle = serializers.CharField(source="meta_title", required=False, allow_blank=True)
     metaDescription = serializers.CharField(source="meta_description", required=False, allow_blank=True)
@@ -189,7 +195,7 @@ class CourseSerializer(serializers.ModelSerializer):
         model = Course
         fields = ["slug", "name", "desc", "tagline", "overview", "outcomes",
                   "metaTitle", "metaDescription", "imageUrl", "level", "dur",
-                  "fee", "active"]
+                  "classDurationMin", "daysPerWeek", "fee", "active"]
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
