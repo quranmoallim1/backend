@@ -509,6 +509,7 @@ class LandingPageTests(TestCase):
         res = self.client.patch("/api/landing-pages/quran-classes-uk/", {
             "tagline": "Live Quran lessons across the UK",
             "body": "<h2>Why families choose us</h2><p><strong>Qualified</strong> teachers</p>",
+            "customCss": ".landing-page-content h2 { color: #123456; }",
             "metaTitle": "Online Quran Classes UK",
             "metaDescription": "One-to-one Quran classes for UK families.",
             "keywords": "online quran classes uk, tajweed, hifz",
@@ -518,6 +519,8 @@ class LandingPageTests(TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         page = LandingPage.objects.get(slug="quran-classes-uk")
         self.assertIn("<strong>Qualified</strong>", page.body)
+        self.assertEqual(
+            page.custom_css, ".landing-page-content h2 { color: #123456; }")
         self.assertEqual(page.meta_title, "Online Quran Classes UK")
         self.assertEqual(page.keywords, "online quran classes uk, tajweed, hifz")
         self.assertEqual(
@@ -527,10 +530,19 @@ class LandingPageTests(TestCase):
         public = APIClient().get("/api/landing-pages/quran-classes-uk/")
         self.assertEqual(public.status_code, 200)
         self.assertEqual(public.json()["metaTitle"], "Online Quran Classes UK")
+        self.assertEqual(
+            public.json()["customCss"], ".landing-page-content h2 { color: #123456; }")
         self.assertEqual(public.json()["keywords"], "online quran classes uk, tajweed, hifz")
         self.assertEqual(
             public.json()["imageUrl"],
             "https://res.cloudinary.com/demo/image/upload/landing.png")
+
+    def test_custom_css_cannot_close_its_style_element(self):
+        response = self.client.patch("/api/landing-pages/quran-classes-uk/", {
+            "customCss": "body { color: red; }</style><script>alert(1)</script>",
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("closing style tag", str(response.json()["customCss"]))
 
     def test_new_page_slug_is_generated_from_title(self):
         res = self.client.post("/api/landing-pages/", {

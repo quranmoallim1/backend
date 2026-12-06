@@ -488,6 +488,7 @@ class LandingPageAdminForm(forms.ModelForm):
         fields = "__all__"
         widgets = {
             "body": CKEditorWidget(attrs={"rows": 18}),
+            "custom_css": forms.Textarea(attrs={"rows": 12, "spellcheck": "false"}),
             "image_url": CloudinaryImageWidget(),
         }
         labels = {"image_url": "Featured image"}
@@ -510,11 +511,16 @@ class LandingPageAdmin(BaseAdmin):
             "description": (
                 "HTML source editing: enabled. "
                 "Plain text can be pasted or typed directly. "
-                "CSS inside body: avoid — all styling should be site-level. "
-                "Custom CSS file: recommended — use the site stylesheet, not per-page. "
                 "JavaScript inside body: kept disabled (automatically stripped). "
                 "Choose a featured image to upload it to Cloudinary; the URL is saved automatically. "
                 "Links and buttons: enabled — use the toolbar links button."
+            ),
+        }),
+        ("Custom CSS", {
+            "fields": ("custom_css",),
+            "description": (
+                "Optional styles are rendered only on this landing page. "
+                "Prefix selectors with .landing-page-content to limit them to the page content."
             ),
         }),
         ("SEO", {

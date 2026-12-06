@@ -568,11 +568,21 @@ class LandingPageSerializer(serializers.ModelSerializer):
     imageUrl = serializers.CharField(source="image_url", required=False, allow_blank=True)
     metaTitle = serializers.CharField(source="meta_title", required=False, allow_blank=True)
     metaDescription = serializers.CharField(source="meta_description", required=False, allow_blank=True)
+    customCss = serializers.CharField(
+        source="custom_css", required=False, allow_blank=True, max_length=20000,
+    )
 
     class Meta:
         model = LandingPage
         fields = ["slug", "title", "tagline", "body", "metaTitle", "metaDescription",
-                  "keywords", "imageUrl", "active", "order"]
+                  "keywords", "imageUrl", "customCss", "active", "order"]
+
+    def validate_customCss(self, value):
+        if "</style" in value.lower():
+            raise serializers.ValidationError(
+                "Custom CSS cannot contain a closing style tag."
+            )
+        return value
 
     def to_representation(self, obj):
         data = super().to_representation(obj)

@@ -341,6 +341,12 @@ class LandingPage(models.Model):
         help_text="Format with the toolbar. Plain text also works: blank line = new paragraph, "
                   "'## ' = heading, '- ' = bullet.",
     )
+    custom_css = models.TextField(
+        blank=True,
+        default="",
+        help_text="Optional CSS rendered only on this landing page. Scope selectors with "
+                  ".landing-page-content to keep them within the page content.",
+    )
     meta_title = models.CharField(max_length=70, blank=True, default="")
     meta_description = models.CharField(max_length=160, blank=True, default="")
     keywords = models.CharField(
