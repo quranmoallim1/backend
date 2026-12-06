@@ -3,6 +3,7 @@
 Run locally with:
     python manage.py test academy -v 2
 """
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib import admin
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -4029,7 +4031,172 @@ class AdminOrganizationTests(TestCase):
         self.assertTrue(user.check_password("Teacher-pass-123"))
         self.assertEqual(user.role, "teacher")
 
+    def test_landing_page_import_previews_then_upserts_and_maps_keywords(self):
+        import_url = reverse("admin:academy_landingpage_import")
+        payload = {
+            "title": "Imported Tajweed Classes",
+            "tagline": "Learn from home",
+            "body": "<p>Small group lessons</p>",
+            "meta_title": "Tajweed Classes",
+            "meta_description": "Online lessons for all levels.",
+            "keywords": ["tajweed", "online quran"],
+            "is_published": False,
+        }
+        data = {
+            "json_text": json.dumps(payload),
+            "publish_override": "json",
+            "confirm": "0",
+        }
+
+        preview = self.client.post(import_url, data)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertContains(preview, "Preview import")
+        self.assertContains(preview, "imported-tajweed-classes")
+        self.assertFalse(LandingPage.objects.filter(slug="imported-tajweed-classes").exists())
+
+        data["confirm"] = "1"
+        response = self.client.post(import_url, data)
+        self.assertRedirects(response, reverse("admin:academy_landingpage_changelist"))
+        page = LandingPage.objects.get(slug="imported-tajweed-classes")
+        self.assertEqual(page.keywords, "tajweed, online quran")
+        self.assertFalse(page.active)
+        self.assertEqual(page.meta_title, "Tajweed Classes")
+
+    def test_landing_page_import_updates_existing_page_by_slug(self):
+        LandingPage.objects.create(
+            slug="existing-import", title="Before import", body="Old body", active=True
+        )
+        import_url = reverse("admin:academy_landingpage_import")
+        payload = {
+            "title": "After import",
+            "slug": "existing-import",
+            "body": "Updated body",
+            "keywords": ["quran", "classes"],
+        }
+        response = self.client.post(import_url, {
+            "json_text": json.dumps(payload),
+            "publish_override": "json",
+            "confirm": "1",
+        })
+
+        self.assertRedirects(response, reverse("admin:academy_landingpage_changelist"))
+        self.assertEqual(LandingPage.objects.filter(slug="existing-import").count(), 1)
+        page = LandingPage.objects.get(slug="existing-import")
+        self.assertEqual(page.title, "After import")
+        self.assertEqual(page.body, "Updated body")
+        self.assertEqual(page.keywords, "quran, classes")
+
+    def test_landing_page_import_suffixes_batch_collisions_and_honors_publish_override(self):
+        import_url = reverse("admin:academy_landingpage_import")
+        payload = [
+            {"title": "Same Import Title", "is_published": False},
+            {"title": "Same Import Title", "is_published": False},
+        ]
+        data = {
+            "json_text": json.dumps(payload),
+            "publish_override": "published",
+            "confirm": "1",
+        }
+
+        response = self.client.post(import_url, data)
+        self.assertRedirects(response, reverse("admin:academy_landingpage_changelist"))
+        pages = list(
+            LandingPage.objects.filter(slug__in=("same-import-title", "same-import-title-2"))
+                .order_by("slug")
+        )
+        self.assertEqual([page.slug for page in pages], [
+            "same-import-title", "same-import-title-2",
+        ])
+        self.assertTrue(all(page.active for page in pages))
+
+    @mock.patch(
+        "cloudinary.uploader.upload",
+        return_value={"secure_url": "https://res.cloudinary.com/demo/image/upload/import.png"},
+    )
+    def test_landing_page_import_stores_https_urls_and_uploaded_secure_url(self, upload):
+        import_url = reverse("admin:academy_landingpage_import")
+        payload = [
+            {
+                "title": "Existing Cloudinary URL",
+                "image_url": "https://res.cloudinary.com/demo/image/upload/existing.png",
+            },
+            {
+                "title": "Uploaded Cloudinary Image",
+                "image_base64": "data:image/png;base64,aGVsbG8=",
+            },
+        ]
+        response = self.client.post(import_url, {
+            "json_text": json.dumps(payload),
+            "publish_override": "json",
+            "confirm": "1",
+        })
+
+        self.assertRedirects(response, reverse("admin:academy_landingpage_changelist"))
+        self.assertEqual(
+            LandingPage.objects.get(slug="existing-cloudinary-url").image_url,
+            payload[0]["image_url"],
+        )
+        self.assertEqual(
+            LandingPage.objects.get(slug="uploaded-cloudinary-image").image_url,
+            "https://res.cloudinary.com/demo/image/upload/import.png",
+        )
+        upload.assert_called_once_with(payload[1]["image_base64"])
+
+    def test_landing_page_import_accepts_json_file_for_preview(self):
+        import_url = reverse("admin:academy_landingpage_import")
+        payload = {"title": "Uploaded JSON File"}
+        response = self.client.post(import_url, {
+            "json_file": SimpleUploadedFile(
+                "landing-pages.json",
+                json.dumps(payload).encode("utf-8"),
+                content_type="application/json",
+            ),
+            "publish_override": "json",
+            "confirm": "0",
+        })
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertContains(response, "uploaded-json-file")
+        self.assertFalse(LandingPage.objects.filter(slug="uploaded-json-file").exists())
+
+    @mock.patch("cloudinary.uploader.upload", side_effect=RuntimeError("upload unavailable"))
+    def test_landing_page_import_saves_without_image_when_upload_fails(self, upload):
+        import_url = reverse("admin:academy_landingpage_import")
+        payload = {
+            "title": "Image Upload Failure",
+            "image_base64": "data:image/png;base64,aGVsbG8=",
+        }
+        data = {
+            "json_text": json.dumps(payload),
+            "publish_override": "json",
+            "confirm": "1",
+        }
+
+        response = self.client.post(import_url, data, follow=True)
+        self.assertEqual(response.status_code, 200)
+        page = LandingPage.objects.get(slug="image-upload-failure")
+        self.assertEqual(page.image_url, "")
+        self.assertContains(response, "saved without an image")
+        upload.assert_called_once_with(payload["image_base64"])
+
+    def test_landing_page_publish_admin_actions(self):
+        page = LandingPage.objects.create(slug="admin-action-page", title="Admin action", active=False)
+        response = self.client.post(
+            reverse("admin:academy_landingpage_changelist"),
+            {
+                "action": "publish_selected",
+                "_selected_action": [page.pk],
+                "index": "0",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        page.refresh_from_db()
+        self.assertTrue(page.active)
+
     def test_landing_page_body_uses_the_rich_text_editor(self):
+        changelist = self.client.get(reverse("admin:academy_landingpage_changelist"))
+        self.assertContains(changelist, "Import JSON")
         page = LandingPage.objects.get(slug="quran-classes-uk")
         res = self.client.get(
             reverse("admin:academy_landingpage_change", args=[page.pk]))

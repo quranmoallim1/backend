@@ -6,14 +6,18 @@ one long list. Instead, we regroup the index/sidebar into task-focused sections
 and give each model a useful list view, filters, search and form layout.
 """
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import ReadOnlyPasswordHashField
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import PermissionDenied
+from django.core.validators import FileExtensionValidator
 from django.http import HttpResponseRedirect
-from django.shortcuts import reverse
+from django.shortcuts import render, reverse
+from django.urls import path
 
 from .widgets import CKEditorWidget, CloudinaryImageWidget
+from .landing_page_import import apply_import, parse_import_document, plan_import
 from .models import (
     AccountRequest,
     Admission,
@@ -503,7 +507,8 @@ class LandingPageAdmin(BaseAdmin):
     prepopulated_fields = {"slug": ("title",)}
     date_hierarchy = "updated_at"
     list_editable = ("active", "order")
-    form = LandingPageAdminForm
+    change_list_template = "admin/academy/landingpage/change_list.html"
+    actions = ("publish_selected", "unpublish_selected")
     fieldsets = (
         (None, {"fields": ("title", "slug", "tagline", "image_url", "active", "order")}),
         ("Page content", {
@@ -529,6 +534,128 @@ class LandingPageAdmin(BaseAdmin):
                            "Keywords: comma-separated phrases.",
         }),
     )
+
+    def get_urls(self):
+        urls = [
+            path(
+                "import/",
+                self.admin_site.admin_view(self.import_view),
+                name="academy_landingpage_import",
+            ),
+        ]
+        return urls + super().get_urls()
+
+    def import_view(self, request):
+        if not (
+            self.has_add_permission(request)
+            or self.has_change_permission(request)
+        ):
+            raise PermissionDenied
+
+        form = LandingPageImportForm(request.POST or None, request.FILES or None)
+        preview = None
+        raw_json = ""
+        publish_override = "json"
+
+        if request.method == "POST" and form.is_valid():
+            raw_json = form.cleaned_data["raw_json"]
+            publish_override = form.cleaned_data["publish_override"]
+            try:
+                records = parse_import_document(raw_json, publish_override)
+                preview = plan_import(records)
+            except ValueError as exc:
+                form.add_error(None, str(exc))
+            else:
+                if request.POST.get("confirm") == "1":
+                    if (
+                        any(row["existing"] for row in preview)
+                        and not self.has_change_permission(request)
+                    ):
+                        raise PermissionDenied
+                    if (
+                        any(not row["existing"] for row in preview)
+                        and not self.has_add_permission(request)
+                    ):
+                        raise PermissionDenied
+                    imported, warnings = apply_import(preview)
+                    self.message_user(
+                        request,
+                        "Imported %d landing page(s)." % imported,
+                        level=messages.SUCCESS,
+                    )
+                    for warning in warnings:
+                        self.message_user(request, warning, level=messages.WARNING)
+                    return HttpResponseRedirect(
+                        reverse("admin:academy_landingpage_changelist")
+                    )
+                elif request.POST.get("confirm") == "0":
+                    pass
+                else:
+                    form.add_error(None, "Review the preview before confirming the import.")
+                    preview = None
+
+        context = {
+            **self.admin_site.each_context(request),
+            "opts": self.model._meta,
+            "title": "Import landing pages",
+            "form": form,
+            "preview": preview,
+            "raw_json": raw_json,
+            "publish_override": publish_override,
+            "media": form.media,
+        }
+        return render(request, "admin/academy/landingpage/import.html", context)
+
+    @admin.action(description="Publish selected landing pages")
+    def publish_selected(self, request, queryset):
+        count = queryset.update(active=True)
+        self.message_user(request, "Published %d landing page(s)." % count, messages.SUCCESS)
+
+    @admin.action(description="Unpublish selected landing pages")
+    def unpublish_selected(self, request, queryset):
+        count = queryset.update(active=False)
+        self.message_user(request, "Unpublished %d landing page(s)." % count, messages.SUCCESS)
+
+
+class LandingPageImportForm(forms.Form):
+    json_text = forms.CharField(
+        label="JSON",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 18, "spellcheck": "false"}),
+    )
+    json_file = forms.FileField(
+        label="Upload .json file",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": ".json,application/json"}),
+        validators=[FileExtensionValidator(["json"])],
+    )
+    publish_override = forms.ChoiceField(
+        label="Publish override",
+        choices=(
+            ("json", "Use each JSON is_published value"),
+            ("published", "Force published"),
+            ("unpublished", "Force unpublished"),
+        ),
+        required=True,
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        json_text = cleaned.get("json_text", "")
+        json_file = cleaned.get("json_file")
+        if json_text.strip() and json_file:
+            raise forms.ValidationError("Use either the JSON textarea or a .json file, not both.")
+        if json_file:
+            try:
+                raw_json = json_file.read().decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise forms.ValidationError("The uploaded file must be UTF-8 encoded JSON.") from exc
+        else:
+            raw_json = json_text
+        if not raw_json.strip():
+            raise forms.ValidationError("Paste JSON or choose a .json file.")
+        cleaned["raw_json"] = raw_json
+        return cleaned
 
 
 @admin.register(Page)

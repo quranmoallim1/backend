@@ -1,0 +1,74 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block content %}
+  {% if preview %}
+    <h2>Preview import</h2>
+    <p>No pages have been changed yet. Review these operations, then confirm.</p>
+    <div class="results">
+      <table>
+        <thead>
+          <tr>
+            <th>Operation</th>
+            <th>Title</th>
+            <th>Slug</th>
+            <th>Publication</th>
+            <th>Image</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in preview %}
+            <tr>
+              <td>{% if row.existing %}Update{% else %}Create{% endif %}</td>
+              <td>{{ row.item.title }}</td>
+              <td>{{ row.slug }}</td>
+              <td>{% if row.is_published %}Published{% else %}Unpublished{% endif %}</td>
+              <td>
+                {% if row.item.image_base64 %}Upload to Cloudinary
+                {% elif row.item.image_url %}Use HTTPS URL
+                {% else %}No image change{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <textarea name="json_text" hidden>{{ raw_json }}</textarea>
+      <input type="hidden" name="publish_override" value="{{ publish_override }}">
+      <input type="hidden" name="confirm" value="1">
+      <div class="submit-row">
+        <button type="submit" class="default">Confirm import</button>
+        <a href="{% url 'admin:academy_landingpage_import' %}" class="button">Cancel</a>
+      </div>
+    </form>
+  {% else %}
+    <h2>Import landing pages from JSON</h2>
+    <p>Provide one object or a list of objects. Preview is a dry run; nothing is saved until confirmed.</p>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <fieldset class="module aligned">
+        <div class="form-row">
+          {{ form.json_text.errors }}
+          {{ form.json_text.label_tag }}
+          {{ form.json_text }}
+        </div>
+        <div class="form-row">
+          {{ form.json_file.errors }}
+          {{ form.json_file.label_tag }}
+          {{ form.json_file }}
+        </div>
+        <div class="form-row">
+          {{ form.publish_override.errors }}
+          {{ form.publish_override.label_tag }}
+          {{ form.publish_override }}
+        </div>
+      </fieldset>
+      <div class="submit-row">
+        <button type="submit" name="confirm" value="0" class="default">Preview import</button>
+      </div>
+    </form>
+  {% endif %}
+{% endblock %}

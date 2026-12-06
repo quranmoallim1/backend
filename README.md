@@ -47,6 +47,17 @@ npm ci
 npm run build:ckeditor
 ```
 
+The LandingPage changelist also includes **Import JSON**. Paste one object or a
+list of objects with `title`, `slug`, `tagline`, `body`, `meta_title`,
+`meta_description`, `keywords` (an array), `image_base64` (an image data URL)
+or `image_url` (HTTPS), and `is_published`. Leave `slug` blank to derive it
+from the title. Existing slugs are updated; new collisions receive numeric
+suffixes. The import screen previews changes before confirmation and lets an
+admin preserve JSON publication values or force all imported pages published
+or unpublished. Base64 images are uploaded to Cloudinary; a failed image upload
+does not prevent the page from being saved. Publish and Unpublish are also
+available as changelist actions.
+
 No LandingPage records or database schema changes are required.
 
 ---
