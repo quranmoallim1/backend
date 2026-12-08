@@ -500,6 +500,14 @@ class LandingPageTests(TestCase):
         self.assertEqual(row["body"], "")
         self.assertEqual(row["keywords"], "")
 
+    def test_public_page_includes_last_updated_timestamp(self):
+        page = LandingPage.objects.get(slug="online-hifz-classes")
+
+        res = APIClient().get("/api/landing-pages/online-hifz-classes/")
+
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()["updatedAt"], page.updated_at.isoformat())
+
     def test_public_list_only_shows_active_pages(self):
         LandingPage.objects.create(slug="hidden-page", title="Hidden", active=False)
         rows = APIClient().get("/api/landing-pages/").json()
@@ -3443,6 +3451,13 @@ class SiteSettingsSectionTests(TestCase):
         client = APIClient()
         client.force_authenticate(admin)
         return client
+
+    def test_new_site_settings_use_public_defaults(self):
+        settings = SiteSettings.load()
+
+        self.assertEqual(settings.brand, "Quran Moallim")
+        self.assertEqual(settings.whatsapp, "")
+        self.assertEqual(settings.display_phone, "")
 
     def test_content_returns_default_sections_and_logos(self):
         SiteSettings.load()

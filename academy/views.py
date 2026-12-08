@@ -1078,7 +1078,7 @@ class UserViewSet(viewsets.ModelViewSet):
         if role == "teacher":
             TeacherProfile.objects.filter(user__isnull=True, name=u.name).update(user=u)
             TeacherProfile.objects.get_or_create(user=u)
-        notify(u, "approval", "Your Noor-E-Quran login is ready (%s). Login with %s."
+        notify(u, "approval", "Your Quran Moallim login is ready (%s). Login with %s."
                % (role, email))
         return Response({"ok": True, "user": {"id": "u-%d" % u.id, "name": u.name,
                                               "email": u.email, "role": u.role}})
@@ -1124,7 +1124,7 @@ class UserViewSet(viewsets.ModelViewSet):
         u.save()
         TeacherProfile.objects.filter(user__isnull=True, name=u.name).update(user=u)
         TeacherProfile.objects.get_or_create(user=u)
-        notify(u, "approval", "Your teacher account is approved. Welcome to Noor-E-Quran!")
+        notify(u, "approval", "Your teacher account is approved. Welcome to Quran Moallim!")
         return Response({"ok": True})
 
     @action(detail=True, methods=["post"])
@@ -1245,10 +1245,10 @@ class UserViewSet(viewsets.ModelViewSet):
                         slugs = [str(c)[:60] for c in courses[:50]]
                         prof.courses.set(Course.objects.filter(slug__in=slugs))
                     prof.save()
-                notify(u, "approval", "Your Noor-E-Quran login is restored (%s). Login with %s."
+                notify(u, "approval", "Your Quran Moallim login is restored (%s). Login with %s."
                        % (role, email if "@import.local" not in email else "your Student ID"))
             else:
-                notify(u, "approval", "Your Noor-E-Quran login is restored (%s)." % role)
+                notify(u, "approval", "Your Quran Moallim login is restored (%s)." % role)
             made += 1
         return Response({"ok": True, "created": made, "skipped": skipped,
                          "errors": errs[:20]})
@@ -1814,7 +1814,7 @@ class AccountRequestViewSet(viewsets.ModelViewSet):
         if role == "teacher":
             TeacherProfile.objects.filter(user__isnull=True, name=user.name).update(user=user)
             TeacherProfile.objects.get_or_create(user=user)
-            notify(user, "approval", "Your teacher account is approved. Welcome to Noor-E-Quran!")
+            notify(user, "approval", "Your teacher account is approved. Welcome to Quran Moallim!")
         else:
             adm = Admission.objects.create(
                 user=user, parent_name=r.name if role == "parent" else "",
@@ -1824,7 +1824,7 @@ class AccountRequestViewSet(viewsets.ModelViewSet):
                    "Admission created. Student ID: %s (%s). Admin will assign a teacher and "
                    "schedule your first class; you can also request one from Classes."
                    % (adm.code, adm.course))
-            notify(user, "approval", "Your Noor-E-Quran account is approved (%s). Login with %s."
+            notify(user, "approval", "Your Quran Moallim account is approved (%s). Login with %s."
                    % (role, email))
         r.status = "approved"
         r.decided_at = timezone.now()

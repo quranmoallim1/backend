@@ -229,8 +229,8 @@ class Review(models.Model):
 class SiteSettings(models.Model):
     """Singleton row (id=1): everything editable under Admin -> Website."""
 
-    whatsapp = models.CharField(max_length=30, default="+923000000000")
-    display_phone = models.CharField(max_length=30, default="+92 300 0000000")
+    whatsapp = models.CharField(max_length=30, default="")
+    display_phone = models.CharField(max_length=30, default="")
     facebook = models.URLField(blank=True, default="")
     youtube = models.URLField(blank=True, default="")
     instagram = models.URLField(blank=True, default="")
@@ -244,7 +244,7 @@ class SiteSettings(models.Model):
     hero_highlight = models.CharField(max_length=120, default="Certified Qaris & Ustadhas")
     hero_sub = models.TextField(blank=True, default="")
     hero_badges = models.JSONField(default=list)
-    brand = models.CharField(max_length=60, default="Noor-E-Quran")
+    brand = models.CharField(max_length=60, default="Quran Moallim")
     tagline = models.CharField(max_length=120, default="Learn Quran Online")
     news_label = models.CharField(max_length=40, default="Daily Dua")
     footer_note = models.CharField(max_length=120, default="Jazakum Allahu Khairan")

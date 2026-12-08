@@ -250,7 +250,7 @@ REST_FRAMEWORK = {
 # Set all three in Vercel (never commit the API key).
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
 BREVO_SENDER_EMAIL = os.environ.get("BREVO_SENDER_EMAIL", "")
-BREVO_SENDER_NAME = os.environ.get("BREVO_SENDER_NAME", "Noor-E-Quran")
+BREVO_SENDER_NAME = os.environ.get("BREVO_SENDER_NAME", "Quran Moallim")
 BREVO_API_URL = os.environ.get("BREVO_API_URL", "https://api.brevo.com/v3/smtp/email")
 try:
     RESET_CODE_MINUTES = max(5, int(os.environ.get("RESET_CODE_MINUTES", "15")))

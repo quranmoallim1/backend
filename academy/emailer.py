@@ -7,7 +7,7 @@ No SMTP port and no new Python dependency are required.
 Configuration (Vercel env vars, never committed):
   BREVO_API_KEY       Brevo API key with sending permission
   BREVO_SENDER_EMAIL  verified sender address in Brevo
-  BREVO_SENDER_NAME   optional display name (default: Noor-E-Quran)
+  BREVO_SENDER_NAME   optional display name (default: Quran Moallim)
 """
 import html
 import json
@@ -32,11 +32,11 @@ def send_password_reset_email(to_email, code, name=""):
     minutes = int(getattr(settings, "RESET_CODE_MINUTES", 15))
     payload = {
         "sender": {
-            "name": (settings.BREVO_SENDER_NAME or "Noor-E-Quran")[:80],
+            "name": (settings.BREVO_SENDER_NAME or "Quran Moallim")[:80],
             "email": sender_email,
         },
         "to": [{"email": to_email, "name": (name or "")[:80]}],
-        "subject": "Your Noor-E-Quran password reset code",
+        "subject": "Your Quran Moallim password reset code",
         "textContent": (
             "Assalam o Alaikum %s,\n\n"
             "Your password reset code is: %s\n"

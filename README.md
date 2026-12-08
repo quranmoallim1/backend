@@ -115,7 +115,7 @@ No Docker, servers or containers are involved — these are managed services.
 | `REDIS_URL` | `rediss://...` connection string from step 2.2 |
 | `BREVO_API_KEY` | Brevo API key with sending permission (password reset email) |
 | `BREVO_SENDER_EMAIL` | The single sender address you verified in Brevo |
-| `BREVO_SENDER_NAME` | Optional display name, default `Noor-E-Quran` |
+| `BREVO_SENDER_NAME` | Optional display name, default `Quran Moallim` |
 | `CRON_SECRET` | Random secret used to authenticate the automatic class start/end cron |
 | `CLOUDINARY_URL` | Optional `cloudinary://API_KEY:API_SECRET@CLOUD_NAME`; enables hosted logo, profile and course image uploads |
 
@@ -188,7 +188,7 @@ no credit card) and works from Vercel because it uses HTTPS, not SMTP ports.
    ```text
    BREVO_API_KEY=...             # the key from step 3
    BREVO_SENDER_EMAIL=...        # exactly the verified sender from step 2
-   BREVO_SENDER_NAME=Noor-E-Quran
+   BREVO_SENDER_NAME=Quran Moallim
    ```
 
 Without them, `POST /api/auth/request-reset/` returns `email_unavailable` (503)
