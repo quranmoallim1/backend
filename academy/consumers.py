@@ -101,10 +101,55 @@ class ClassroomConsumer(AsyncJsonWebsocketConsumer):
                 group,
                 {"type": "room.event", "event": "leave",
                  "room": self.room, "clientId": info.get("clientId"),
-                 "name": info.get("name"), "role": info.get("role")},
+                 "userId": info.get("userId"), "name": info.get("name"),
+                 "role": info.get("role")},
             )
         if not ROOMS.get(group):
             ROOMS.pop(group, None)
+
+    async def _retire_previous_membership(self, members_for_room):
+        """Remove stale roster entries for this user (e.g. after a page refresh)."""
+        retired = []
+        for channel_name, info in list(members_for_room.items()):
+            if channel_name == self.channel_name:
+                continue
+            if str(info.get("userId")) != str(self.user.id):
+                continue
+            members_for_room.pop(channel_name, None)
+            retired.append(info.get("clientId"))
+            await self.channel_layer.group_send(
+                self.group,
+                {"type": "room.event", "event": "leave", "room": self.room,
+                 "clientId": info.get("clientId"), "userId": info.get("userId"),
+                 "name": info.get("name"), "role": info.get("role"),
+                 "rejoin": True},
+            )
+        # Multi-process deployments keep ROOMS per worker. Ask other consumers
+        # to drop their own stale entry for this user as well.
+        await self.channel_layer.group_send(
+            self.group,
+            {"type": "room.replace_user", "room": self.room,
+             "userId": self.user.id, "requester": self.channel_name},
+        )
+        return retired
+
+    async def room_replace_user(self, event):
+        if event.get("requester") == self.channel_name:
+            return
+        members_for_room = ROOMS.get(self.group, {})
+        for channel_name, info in list(members_for_room.items()):
+            if channel_name == event.get("requester"):
+                continue
+            if str(info.get("userId")) != str(event.get("userId")):
+                continue
+            members_for_room.pop(channel_name, None)
+            await self.channel_layer.group_send(
+                self.group,
+                {"type": "room.event", "event": "leave", "room": self.room,
+                 "clientId": info.get("clientId"), "userId": info.get("userId"),
+                 "name": info.get("name"), "role": info.get("role"),
+                 "rejoin": True},
+            )
 
     async def receive_json(self, content):
         if not isinstance(content, dict):
@@ -115,6 +160,9 @@ class ClassroomConsumer(AsyncJsonWebsocketConsumer):
         if kind == "join":
             members_for_room = ROOMS.setdefault(self.group, {})
             existing = members_for_room.get(self.channel_name)
+            # A page refresh opens a new socket. Retire any older connection for
+            # the same user so one person cannot accumulate camera/peer slots.
+            retired = await self._retire_previous_membership(members_for_room)
             info = existing or {"clientId": self.client_id,
                                  "name": self.server_name,
                                  "role": self.server_role,
@@ -139,8 +187,9 @@ class ClassroomConsumer(AsyncJsonWebsocketConsumer):
                 await self.channel_layer.group_send(
                     self.group,
                     {"type": "room.event", "event": "join", "room": self.room,
-                     "clientId": info["clientId"], "name": info["name"],
-                     "role": info["role"], "sender": self.channel_name},
+                     "clientId": info["clientId"], "userId": info["userId"],
+                     "name": info["name"], "role": info["role"],
+                     "rejoin": bool(retired), "sender": self.channel_name},
                 )
             return
         # Parent/admin observers are receive-only. They may return WebRTC
@@ -177,7 +226,7 @@ class ClassroomConsumer(AsyncJsonWebsocketConsumer):
                 await self.channel_layer.group_send(
                     self.group,
                     {"type": "room.event", "event": "leave", "room": self.room,
-                     "clientId": info.get("clientId"),
+                     "clientId": info.get("clientId"), "userId": info.get("userId"),
                      "name": info.get("name"), "role": info.get("role")},
                 )
             if not ROOMS.get(self.group):
@@ -227,8 +276,10 @@ class ClassroomConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"kind": "presence", "event": ev,
                                   "room": event.get("room"),
                                   "clientId": event.get("clientId"),
+                                  "userId": event.get("userId"),
                                   "name": event.get("name"),
-                                  "role": event.get("role")})
+                                  "role": event.get("role"),
+                                  "rejoin": bool(event.get("rejoin"))})
         else:
             if ev == "sync" and self.user.role == "parent":
                 members = ROOMS.get(self.group, {})

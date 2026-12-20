@@ -153,6 +153,13 @@ def from_ms(v):
     return datetime.fromtimestamp(v / 1000, tz=dt_timezone.utc)
 
 
+def fmt_user_dt(dt):
+    """Human time for notifications/messages in academy timezone."""
+    if not dt:
+        return "—"
+    return timezone.localtime(dt).strftime("%d %b %Y, %I:%M %p %Z")
+
+
 def uid_of(user):
     return "u-%d" % user.id
 
@@ -575,8 +582,8 @@ def notify_teacher_waiting_fee(adm, teacher, inv):
         return
     name = adm.user.name if adm.user_id else adm.code
     notify(teacher, "fee_wait",
-           "New student %s (%s, %s) selected a package. Fee voucher %s ($%s) is waiting for payment."
-           % (name, adm.code, adm.course or "course", inv.ref if inv else "invoice", inv.amount if inv else 0))
+           "New student %s (%s, %s) selected a package. Fee voucher is waiting for payment."
+           % (name, adm.code, adm.course or "course"))
 
 
 def student_has_unpaid_invoice(student_uid=None, student_code=""):
@@ -1634,6 +1641,23 @@ class AdmissionViewSet(viewsets.ModelViewSet):
 
 # ---------------------------------------------------------------- bookings & account requests
 
+def trial_booking_notice(b):
+    """Admin notification text for a new trial request, including signup date."""
+    registered = ""
+    if b.created_at:
+        # Staff operate in configured academy timezone (Asia/Karachi by default).
+        registered = timezone.localtime(b.created_at).strftime("%d %b %Y, %I:%M %p %Z")
+    parts = ["New trial booking %s" % b.ref, "Student: %s" % b.name[:40],
+             "Phone: %s" % b.phone[:30]]
+    if b.course:
+        parts.append("Course: %s" % b.course[:40])
+    if b.slot:
+        parts.append("Preferred time: %s" % b.slot[:40])
+    if registered:
+        parts.append("Registered: %s" % registered)
+    return " • ".join(parts)[:300]
+
+
 class BookingViewSet(viewsets.ModelViewSet):
     queryset = Booking.objects.all().order_by("-created_at")
     serializer_class = BookingSerializer
@@ -1652,7 +1676,7 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         b = serializer.save()
-        notify_admins("trial", "New trial class request from %s %s." % (b.name, b.phone))
+        notify_admins("trial", trial_booking_notice(b))
 
     def create(self, request, *args, **kwargs):
         d = request.data if isinstance(request.data, dict) else {}
@@ -1666,8 +1690,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         b = Booking.objects.create(
             name=name, phone=phone, course=course,
             slot=str(d.get("slot") or "")[:60])
-        notify_admins("trial", "New trial class request from %s%s %s."
-                      % (name, (" (" + b.course + ")") if b.course else "", phone))
+        notify_admins("trial", trial_booking_notice(b))
         return Response({"ok": True, "id": b.ref}, status=201)
 
     @action(detail=True, methods=["post"])
@@ -1735,13 +1758,14 @@ class BookingViewSet(viewsets.ModelViewSet):
         b.save()
         if teacher:
             link_admission_teacher(adm, teacher)
+            when = fmt_user_dt(lesson.starts_at)
             notify(teacher, "lesson", "Trial class arranged: %s for %s at %s."
-                   % (lesson.course, b.name, lesson.starts_at))
+                   % (lesson.course, b.name, when))
             family_text = "Trial class arranged: %s with %s at %s." % (
-                lesson.course, teacher.name, lesson.starts_at)
+                lesson.course, teacher.name, when)
         else:
             notify_admins("lesson", "Trial approved for %s but no teacher was free — assign one from Classes." % b.name)
-            family_text = "Your trial class is scheduled for %s. Staff will assign a teacher." % lesson.starts_at
+            family_text = "Your trial class is scheduled for %s. Staff will assign a teacher." % fmt_user_dt(lesson.starts_at)
         notify(adm.user, "lesson", family_text)
         if adm.parent_id and adm.parent_id != adm.user_id:
             notify(adm.parent, "lesson", family_text)
@@ -2059,7 +2083,7 @@ class ClassRequestViewSet(viewsets.ModelViewSet):
                 policy.purge_scheduling_slots(cr)
             slot_teachers = {s.teacher for s in slots_src if s.teacher_id}
             for t in slot_teachers:
-                notify(t, "fee_wait", "Student %s selected fixed package %s. Fee voucher %s ($%s) waiting for payment." % (adm.user.name, pkg.name, inv.ref, inv.amount))
+                notify(t, "fee_wait", "Student %s selected fixed package %s. Fee voucher is waiting for payment." % (adm.user.name, pkg.name))
             if not slot_teachers:
                 notify_admins("package_selected", "Student %s (%s) selected fixed package %s (%s). No timetable teacher assigned; admin arrangement needed. Fee voucher %s ($%s)." % (adm.user.name, adm.code, pkg.name, course, inv.ref, inv.amount))
                 for teacher in active_teachers_for_course(course):
@@ -2301,7 +2325,7 @@ class ClassRequestViewSet(viewsets.ModelViewSet):
                 cr.save(update_fields=["status", "lesson", "decided_at", "timetable"])
                 policy.purge_scheduling_slots(cr)
             if inv and cr.assigned_teacher_id:
-                notify(cr.assigned_teacher, "fee_wait", "Student %s (%s) approved you. Fee voucher %s ($%s) is waiting for payment." % (adm.user.name, adm.code, inv.ref, inv.amount))
+                notify(cr.assigned_teacher, "fee_wait", "Student %s (%s) approved you. Fee voucher is waiting for payment." % (adm.user.name, adm.code))
             notify_admins("availability", "%s approved proposed teacher for %s (%s). Timetable published; voucher generated/pending." % (cr.admission.user.name, cr.course, cr.admission.code))
             return Response({"ok": True, "request": ClassRequestSerializer(cr, context={"request": request}).data})
         return self.assign(request, pk=pk)
@@ -2501,9 +2525,10 @@ class ClassRequestViewSet(viewsets.ModelViewSet):
                 inv, _ = policy.ensure_invoice(
                     adm, pkg=cr.package, marker=("nq-package:%s" % cr.package_id),
                     by_name=request.user.name, teachers=[teacher], notify_users=True)
+        start_text = fmt_user_dt(start)
         notify(teacher, "lesson", "Class assigned to you: %s on %s (%d min)."
-               % (cr.course, start, dur))
-        msg = "Class scheduled: %s with %s at %s (%d min)." % (cr.course, teacher.name, start, dur)
+               % (cr.course, start_text, dur))
+        msg = "Class scheduled: %s with %s at %s (%d min)." % (cr.course, teacher.name, start_text, dur)
         unpaid = Invoice.objects.filter(student=adm.user, student_code=adm.code, status__in=("unpaid","pending_cash")).exists() if adm else False
         if unpaid:
             msg += " Fee payment required before joining class."
@@ -2753,7 +2778,7 @@ class LessonViewSet(viewsets.ModelViewSet):
         if teacher:
             link_admission_teacher(adm, teacher)
             notify(teacher, "lesson", "Class assigned to you: %s on %s."
-                   % (lesson.course, lesson.starts_at))
+                   % (lesson.course, fmt_user_dt(lesson.starts_at)))
         if student_uid:
             family_text = (("Class scheduled: %s with %s." % (lesson.course, teacher_name))
                            if teacher else ("Class requested: %s. Staff will assign a teacher."
@@ -2825,7 +2850,7 @@ class LessonViewSet(viewsets.ModelViewSet):
         if teacher:
             link_admission_teacher(adm, teacher)
             notify(teacher, "lesson", "Reserved for individual class: %s on %s."
-                   % (course, lesson.starts_at))
+                   % (course, fmt_user_dt(lesson.starts_at)))
             family_text = "Individual class scheduled: %s with %s." % (course, teacher.name)
         else:
             notify_admins("lesson", "Class needs a teacher: %s for %s." % (course, student_code))
@@ -2909,7 +2934,7 @@ class LessonViewSet(viewsets.ModelViewSet):
         linked_admission = lesson.admission or reg_owner(lesson.student_code)
         link_admission_teacher(linked_admission, teacher)
         notify(teacher, "lesson", "Class confirmed for you: %s on %s."
-               % (lesson.course, lesson.starts_at))
+               % (lesson.course, fmt_user_dt(lesson.starts_at)))
         if linked_admission and linked_admission.user_id:
             family_text = "Class confirmed: %s with %s." % (lesson.course, teacher.name)
             notify(linked_admission.user, "lesson", family_text)
@@ -3687,10 +3712,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     lookup_url_kwarg = "pk"
 
     def get_permissions(self):
-        if self.action in ("bulk", "pay", "destroy", "update", "partial_update"):
+        # Teachers must not see student fee/payment amounts.
+        if self.request.user.is_authenticated and getattr(self.request.user, "role", None) == "teacher" and not getattr(self.request.user, "is_staff", False):
             return [IsAdmin()]
-        if self.action in ("create", "save"):
-            return [IsTeacherOrAdmin()]
+        if self.action in ("bulk", "pay", "destroy", "update", "partial_update", "create", "save"):
+            return [IsAdmin()]
         return [IsAuthenticated()]
 
     def create(self, request, *args, **kwargs):
@@ -3702,11 +3728,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if u.role == "admin" or u.is_staff:
             scoped = qs
         elif u.role == "teacher":
-            codes = teacher_student_codes(u)
-            student_ids = Admission.objects.filter(code__in=codes).values_list("user_id", flat=True)
-            scoped = qs.filter(
-                Q(student_code__in=codes) | Q(student_uid__in=student_ids) |
-                Q(student_id__in=student_ids))
+            # Teachers do not have access to student fee amounts/details.
+            scoped = qs.none()
         else:
             admissions = Admission.objects.filter(
                 Q(user=u) | Q(parent=u) | Q(user__parent=u) | Q(email=u.email))
@@ -3918,14 +3941,26 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         code = inv.student_code
         uid = inv.student_uid or inv.student_id
         seen = set()
+        teacher_notified = set()
+        student_notified = False
         for l in Lesson.objects.filter(status="scheduled").order_by("starts_at")[:300]:
             match = (code and (l.student_code == code or any(s.get("studentId") == code for s in (l.roster or [])))) or (uid and l.student_uid == uid)
             if not match or l.id in seen:
                 continue
             seen.add(l.id)
-            if l.teacher_id:
-                notify(l.teacher, "lesson_paid", "Fee paid by %s (%s). Upcoming class: %s at %s." % (inv.student.name, code, l.course, l.starts_at))
-            notify(inv.student, "lesson_paid", "Payment received. Upcoming class: %s at %s. You may join when it is time." % (l.course, l.starts_at))
+            if l.teacher_id and l.teacher_id not in teacher_notified:
+                notify(l.teacher, "lesson_paid", "Fee payment confirmed for %s (%s). Upcoming class: %s at %s." % (inv.student.name, code, l.course, fmt_user_dt(l.starts_at)))
+                teacher_notified.add(l.teacher_id)
+            if not student_notified:
+                notify(inv.student, "lesson_paid", "Payment received. Upcoming class: %s at %s. You may join when it is time." % (l.course, fmt_user_dt(l.starts_at)))
+                student_notified = True
+        if not student_notified:
+            notify(inv.student, "lesson_paid", "Payment received for %s. You may join your scheduled class when it is time." % (inv.title,))
+        if not teacher_notified:
+            adm = Admission.objects.filter(code=code).select_related("user").first() if code else None
+            teacher = resolve_teacher(adm.teacher) if adm else None
+            if teacher:
+                notify(teacher, "lesson_paid", "Fee payment confirmed for %s (%s)." % ((adm.user.name if adm and adm.user_id else "student"), code))
         return Response({"ok": True, "invoice": InvoiceSerializer(inv).data})
 
 

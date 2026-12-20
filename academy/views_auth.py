@@ -328,9 +328,10 @@ def notify_teacher_waiting_fee(adm, teacher, inv):
     if not teacher or not adm:
         return
     name = adm.user.name if adm.user_id else adm.code
+    # Teachers do not see student fee amounts or voucher references.
     notify(teacher, "fee_wait",
-           "New student %s (%s, %s) selected a package. Fee voucher %s ($%s) is waiting for payment."
-           % (name, adm.code, adm.course or "course", inv.ref if inv else "invoice", inv.amount if inv else 0))
+           "New student %s (%s, %s) selected a package. Fee voucher is waiting for payment."
+           % (name, adm.code, adm.course or "course"))
 
 
 def notify_package_selection(adm, pkg, mode, inv=None, teachers=None):

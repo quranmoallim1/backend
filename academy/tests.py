@@ -30,6 +30,7 @@ from .models import (
     TeacherProfileChange, SiteSettings, StartupSetup, User,
 )
 from .access import parent_observer_student_uid, user_can_join_lesson
+from .consumers import ROOMS
 from .routing import websocket_urlpatterns
 from .serializers import LessonSerializer
 
@@ -1008,6 +1009,67 @@ class PaymentJoinGateTests(TestCase):
         self.assertEqual(res.status_code, 200)
 
 
+class TeacherFeePrivacyTests(TestCase):
+    """Teachers must never see what a student paid, and fee-paid notices are one-per-invoice."""
+
+    def setUp(self):
+        self.admin = make_user("fee-admin@example.com", "admin", "Admin", is_staff=True)
+        self.teacher = make_user("fee-teacher@example.com", "teacher", "Teacher")
+        self.student = make_user("fee-student@example.com", "student", "Student")
+        self.adm = Admission.objects.create(
+            user=self.student, code="NQ-FEE01", course="Qaida", teacher="Teacher")
+        self.inv = Invoice.objects.create(
+            student=self.student, student_code=self.adm.code,
+            student_uid=self.student.id, title="Monthly fee", amount=125,
+            due_ts=0, status="unpaid")
+        self.admin_client = APIClient()
+        self.admin_client.force_authenticate(self.admin)
+        self.teacher_client = APIClient()
+        self.teacher_client.force_authenticate(self.teacher)
+
+    def test_teacher_cannot_read_invoices_or_refs(self):
+        self.assertEqual(self.teacher_client.get("/api/invoices/").status_code, 403)
+        self.assertEqual(
+            self.teacher_client.get("/api/invoices/%s/" % self.inv.ref).status_code, 403)
+        self.assertFalse(Notification.objects.filter(user=self.teacher).exists())
+
+    def test_paying_invoice_sends_one_fee_notice_to_teacher_without_amount(self):
+        for i in range(24):
+            Lesson.objects.create(
+                title="Qaida", course="Qaida", teacher=self.teacher,
+                teacher_name=self.teacher.name, student_code=self.adm.code,
+                student_uid=self.student.id, room="class-fee-%d" % i,
+                starts_at=timezone.now() + timedelta(days=i + 1),
+                duration_min=30, status="scheduled")
+        res = self.admin_client.post(
+            "/api/invoices/%s/pay/" % self.inv.ref, {"method": "cash"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        notices = list(Notification.objects.filter(user=self.teacher, kind="lesson_paid"))
+        self.assertEqual(len(notices), 1)
+        self.assertNotIn("125", notices[0].text)
+        self.assertNotIn(self.inv.ref, notices[0].text)
+        self.assertNotIn("$", notices[0].text)
+        self.assertEqual(
+            Notification.objects.filter(user=self.student, kind="lesson_paid").count(), 1)
+
+    def test_waiting_fee_notices_to_teacher_have_no_voucher_amount(self):
+        from . import package_policy, views, views_auth
+        views.notify_teacher_waiting_fee(self.adm, self.teacher, self.inv)
+        views_auth.notify_teacher_waiting_fee(self.adm, self.teacher, self.inv)
+        fresh = Admission.objects.create(
+            user=self.student, code="NQ-FEE02", course="Qaida", teacher="Teacher")
+        package_policy.ensure_invoice(
+            fresh, pkg=None, snapshot={"name": "Monthly plan"},
+            marker="fee privacy regression", title="Monthly fee",
+            amount=125, teachers=[self.teacher], notify_users=True)
+        notices = list(Notification.objects.filter(user=self.teacher, kind="fee_wait"))
+        self.assertEqual(len(notices), 3)
+        for notice in notices:
+            self.assertNotIn("125", notice.text)
+            self.assertNotIn(self.inv.ref, notice.text)
+            self.assertNotIn("$", notice.text)
+
+
 class ClassRequestFlowTests(TestCase):
     def setUp(self):
         self.admin = make_user("admin@example.com", "admin", "Admin", is_staff=True)
@@ -1313,7 +1375,7 @@ class ClassRequestFlowTests(TestCase):
 
         lessons = Lesson.objects.filter(series_key="CR-%s" % cr_id)
         self.assertTrue(lessons.exists())
-        self.assertTrue(all(x.starts_at.hour == 17 for x in lessons))
+        self.assertTrue(all(timezone.localtime(x.starts_at).hour == 17 for x in lessons))
         cr = ClassRequest.objects.get(pk=int(cr_id))
         self.assertEqual(len(cr.timetable), 1)
         self.assertEqual(cr.timetable[0]["startTime"], "17:00")
@@ -1980,13 +2042,19 @@ class LessonAttendancePrivacyTests(TestCase):
 
 class ClassroomWebsocketTests(TransactionTestCase):
     def setUp(self):
+        ROOMS.clear()
         self.teacher = make_user("t@example.com", "teacher", "Teacher One")
         self.parent = make_user("p@example.com", "parent", "Parent")
+        self.student = make_user(
+            "ws-student@example.com", "student", "Student One", parent=self.parent)
+        self.student_adm = Admission.objects.create(
+            user=self.student, parent=self.parent, code="NQ-WSSTU1")
         self.stranger = make_user("s@example.com", "parent", "Stranger")
         self.adm = Admission.objects.create(user=self.parent, code="NQ-WS0001")
         lesson = Lesson.objects.create(
             teacher=self.teacher, teacher_name=self.teacher.name,
-            student_code=self.adm.code, starts_at=timezone.now() - timedelta(minutes=1),
+            student_code=self.adm.code, student_uid=self.student.id,
+            starts_at=timezone.now() - timedelta(minutes=1),
             duration_min=30, status="live", room="class-temp",
         )
         lesson.room = "class-%d" % lesson.pk
@@ -1995,7 +2063,10 @@ class ClassroomWebsocketTests(TransactionTestCase):
         self.app = URLRouter(websocket_urlpatterns)
         # Create tokens in sync context; async test code must not touch the ORM.
         self.keys = {u: Token.objects.create(user=u).key
-                     for u in (self.teacher, self.parent, self.stranger)}
+                     for u in (self.teacher, self.parent, self.student, self.stranger)}
+
+    def tearDown(self):
+        ROOMS.clear()
 
     def communicator(self, user=None, room=None, subprotocol=True):
         protocols = []
@@ -2036,6 +2107,60 @@ class ClassroomWebsocketTests(TransactionTestCase):
             self.assertNotEqual(msg["you"], "c1")
             self.assertEqual(msg["members"][0]["id"], msg["you"])
             await comm.disconnect()
+        async_to_sync(run)()
+
+    def test_refresh_replaces_the_previous_membership_and_keeps_one_camera_slot(self):
+        async def run():
+            async def drain(comm, limit=12):
+                events = []
+                for _ in range(limit):
+                    try:
+                        events.append(await comm.receive_json_from(timeout=0.15))
+                    except BaseException:
+                        break
+                return events
+
+            teacher = self.communicator(self.teacher)
+            first = self.communicator(self.student)
+            second = self.communicator(self.student)
+            self.assertTrue((await teacher.connect())[0])
+            self.assertTrue((await first.connect())[0])
+            self.assertTrue((await second.connect())[0])
+
+            await teacher.send_json_to({"t": "join", "room": self.room,
+                                        "clientId": "teacher-spoof", "name": "Fake",
+                                        "role": "student"})
+            teacher_roster = await teacher.receive_json_from()
+            self.assertEqual(teacher_roster["kind"], "roster")
+
+            await first.send_json_to({"t": "join", "room": self.room,
+                                      "clientId": "old-spoof", "name": "Fake",
+                                      "role": "teacher", "studentId": self.student_adm.code})
+            first_roster = await first.receive_json_from()
+            self.assertEqual(first_roster["kind"], "roster")
+            old_id = first_roster["you"]
+
+            # A refresh opens a second socket for the same user before the old
+            # socket has gone away. The stale peer slot must be retired.
+            await second.send_json_to({"t": "join", "room": self.room,
+                                       "clientId": "new-spoof", "name": "Fake",
+                                       "role": "teacher", "studentId": self.student_adm.code})
+            second_events = await drain(second)
+            second_roster = next(e for e in second_events if e.get("kind") == "roster")
+            new_id = second_roster["you"]
+            self.assertNotEqual(new_id, old_id)
+            self.assertEqual(len(second_roster["members"]), 2)
+            self.assertNotIn(old_id, [m["id"] for m in second_roster["members"]])
+            self.assertFalse(any(e.get("kind") == "chat" for e in second_events))
+
+            group = "class_%s" % "".join(
+                c if (c.isalnum() or c in "-_") else "_" for c in self.room)
+            self.assertEqual(len(ROOMS[group]), 2)
+
+            await teacher.disconnect()
+            await first.disconnect()
+            # The bounded drain above cancels the second communicator's app;
+            # tearDown clears ROOMS instead of disconnecting it again.
         async_to_sync(run)()
 
     def test_relayed_chat_sender_identity_comes_from_authenticated_user(self):
@@ -2266,6 +2391,8 @@ class PackageLockAndFeeTests(TestCase):
         self.assertTrue(self.adm.paid)
         self.assertTrue(user_can_join_lesson(self.teacher, lesson))
         self.assertTrue(Notification.objects.filter(
+            user=self.teacher, kind="lesson_paid").exists())
+        self.assertFalse(Notification.objects.filter(
             user=self.teacher, kind="access_restored").exists())
 
     def test_lock_is_course_specific_and_student_uses_own_admission(self):
@@ -2987,7 +3114,7 @@ class TeacherLinkedStudentScopeTests(TestCase):
             "user": self.other_student.id, "student_code": self.unlinked.code,
             "student_name": self.other_student.name, "course": "Tajweed",
         }, format="json")
-        self.assertEqual(invoice.status_code, 405)
+        self.assertEqual(invoice.status_code, 403)
         self.assertEqual(certificate.status_code, 405)
         self.assertEqual(Invoice.objects.count(), before_invoices)
         self.assertEqual(Cert.objects.count(), before_certs)
@@ -3010,7 +3137,7 @@ class TeacherLinkedStudentScopeTests(TestCase):
         self.assertEqual(parent_response.status_code, 403)
         self.assertEqual(parent_response.json()["error"], "parents_cannot_submit_homework")
 
-    def test_invoice_list_detail_and_creation_are_teacher_scoped(self):
+    def test_invoice_list_detail_and_creation_are_admin_only(self):
         own = Invoice.objects.create(
             student=self.student, student_code=self.linked.code, title="Own fee", amount=10)
         legacy = Invoice.objects.create(
@@ -3019,79 +3146,43 @@ class TeacherLinkedStudentScopeTests(TestCase):
         foreign = Invoice.objects.create(
             student=self.other_student, student_code=self.unlinked.code,
             title="Other fee", amount=20)
-        response = self.client.get("/api/invoices/")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()["invoices"]), 2)
-        self.assertEqual(
-            {row["studentId"] for row in response.json()["invoices"]},
-            {self.linked.code, ""})
+        # Teachers must not see student fee amounts at all, even for linked students.
+        self.assertEqual(self.client.get("/api/invoices/").status_code, 403)
+        self.assertEqual(self.client.get("/api/invoices/%s/" % own.ref).status_code, 403)
+        self.assertEqual(self.client.get("/api/invoices/%s/" % legacy.ref).status_code, 403)
+        self.assertEqual(self.client.get("/api/invoices/%s/" % foreign.ref).status_code, 403)
+        for payload in (
+            {"studentId": self.unlinked.code, "amount": 10},
+            {"id": foreign.ref, "studentId": self.linked.code, "amount": 10},
+            {"studentId": self.linked.code, "amount": 10},
+        ):
+            self.assertEqual(
+                self.client.post("/api/invoices/save/", payload, format="json").status_code,
+                403)
 
-        self.assertEqual(self.client.get("/api/invoices/%s/" % own.ref).status_code, 200)
-        self.assertEqual(self.client.get("/api/invoices/%s/" % legacy.ref).status_code, 200)
-        self.assertEqual(self.client.get("/api/invoices/%s/" % foreign.ref).status_code, 404)
-        denied = self.client.post("/api/invoices/save/", {
-            "studentId": self.unlinked.code, "amount": 10,
-        }, format="json")
-        self.assertEqual(denied.status_code, 403)
-        denied_update = self.client.post("/api/invoices/save/", {
-            "id": foreign.ref, "studentId": self.linked.code, "amount": 10,
-        }, format="json")
-        self.assertEqual(denied_update.status_code, 403)
-        allowed = self.client.post("/api/invoices/save/", {
-            "studentId": self.linked.code, "amount": 10,
-        }, format="json")
-        self.assertEqual(allowed.status_code, 200)
-
-    def test_teacher_cannot_reassign_invoice_between_linked_admissions(self):
+    def test_teacher_cannot_modify_invoice_amounts(self):
         other_linked = Admission.objects.create(
             user=self.student, parent=self.parent, code="NQ-SCOPE4", course="Tajweed")
         Lesson.objects.create(
             teacher=self.teacher, teacher_name=self.teacher.name,
             student_code=other_linked.code, student_uid=self.student.id,
             starts_at=timezone.now() + timedelta(days=2), status="scheduled")
-        invoice = Invoice.objects.create(
-            student=self.student, student_code=self.linked.code,
-            student_uid=self.student.id, title="Original fee", amount=25)
-
-        response = self.client.post("/api/invoices/save/", {
-            "id": invoice.ref, "studentId": other_linked.code,
-            "amount": 1, "title": "Reassigned fee",
-        }, format="json")
-
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"], "invoice_student_mismatch")
-        invoice.refresh_from_db()
-        self.assertEqual(invoice.student_code, self.linked.code)
-        self.assertEqual(invoice.amount, 25)
-        self.assertEqual(invoice.title, "Original fee")
-
-    def test_stale_invoice_reference_does_not_create_a_duplicate_fee(self):
-        before = Invoice.objects.count()
-        response = self.client.post("/api/invoices/save/", {
-            "id": "INV-DOES-NOT-EXIST", "studentId": self.linked.code,
-            "amount": 30, "title": "Duplicate prevention",
-        }, format="json")
-        self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json()["error"], "invoice_not_found")
-        self.assertEqual(Invoice.objects.count(), before)
-
-    def test_teacher_cannot_edit_paid_or_pending_cash_invoice(self):
-        for payment_status in ("paid", "pending_cash"):
+        for payment_status in ("unpaid", "paid", "pending_cash"):
             with self.subTest(status=payment_status):
                 invoice = Invoice.objects.create(
                     student=self.student, student_code=self.linked.code,
                     student_uid=self.student.id, title="Protected fee",
                     amount=30, status=payment_status)
                 response = self.client.post("/api/invoices/save/", {
-                    "id": invoice.ref, "studentId": self.linked.code,
+                    "id": invoice.ref, "studentId": other_linked.code,
                     "amount": 1, "title": "Changed fee",
                 }, format="json")
                 self.assertEqual(response.status_code, 403)
-                self.assertEqual(response.json()["error"], "invoice_not_editable")
                 invoice.refresh_from_db()
-                self.assertEqual(invoice.status, payment_status)
+                self.assertEqual(invoice.student_code, self.linked.code)
                 self.assertEqual(invoice.amount, 30)
                 self.assertEqual(invoice.title, "Protected fee")
+                self.assertEqual(invoice.status, payment_status)
 
 class InboxRecipientScopeTests(TestCase):
     def setUp(self):
@@ -3183,6 +3274,21 @@ class TrialBookingFlowTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], "missing_fields")
         self.assertEqual(Booking.objects.count(), 0)
+
+    def test_trial_request_notifies_admins_with_student_details(self):
+        response = self.public_client.post("/api/bookings/", {
+            "name": "Trial Parent", "phone": "+923001234567",
+            "course": "Noorani Qaida", "slot": "Evening",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        note = Notification.objects.filter(
+            user=self.admin, kind="trial").latest("id")
+        self.assertIn(response.json()["id"], note.text)
+        self.assertIn("Student: Trial Parent", note.text)
+        self.assertIn("Phone: +923001234567", note.text)
+        self.assertIn("Course: Noorani Qaida", note.text)
+        self.assertIn("Preferred time: Evening", note.text)
+        self.assertIn("Registered:", note.text)
 
     def test_trial_approval_rejects_teacher_not_assigned_to_course(self):
         other = make_user("trial-other-teacher@example.com", "teacher", "Other Trial Teacher")

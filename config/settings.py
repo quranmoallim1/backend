@@ -317,7 +317,10 @@ if ON_VERCEL:
     SECURE_HSTS_PRELOAD = True
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Academy operates in Pakistan; admin and server-side formatting use this zone.
+# Stored datetimes remain UTC (USE_TZ=True). Frontend displays in each viewer's
+# own browser timezone from epoch timestamps.
+TIME_ZONE = os.environ.get("TIME_ZONE", "Asia/Karachi")
 USE_I18N = True
 USE_TZ = True
 

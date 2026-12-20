@@ -356,9 +356,10 @@ def ensure_invoice(adm, pkg=None, snapshot=None, marker="", amount=None,
         people = list(teachers or [])
         if people:
             for teacher in people:
+                # Teachers do not see student fee amounts or voucher references.
                 _notify(teacher, "fee_wait",
-                        "Student %s (%s) has fee voucher %s ($%s) waiting for payment."
-                        % (adm.user.name, adm.code, inv.ref, inv.amount))
+                        "Student %s (%s) has a fee voucher waiting for payment."
+                        % (adm.user.name, adm.code))
         else:
             _notify_admins("fee_wait",
                            "Fee voucher %s ($%s) for %s (%s) is waiting for payment."
@@ -535,11 +536,8 @@ def resume_access(inv):
         _notify_family(adm, "access_restored",
                        "Payment received for %s (%s). Classes and teaching activities are active again."
                        % (inv.title, inv.ref))
-        teacher = _resolve_teacher(adm.teacher)
-        if teacher:
-            _notify(teacher, "access_restored",
-                    "Fee paid by %s (%s). You may resume teaching their classes."
-                    % (adm.user.name, adm.code))
+        # The invoice payment endpoint sends the single teacher fee-paid notice.
+        # Do not also notify teachers here; one invoice may cover several admissions.
     return changed
 
 
