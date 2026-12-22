@@ -1424,10 +1424,6 @@ class AdmissionViewSet(viewsets.ModelViewSet):
         return qs
 
     def list(self, request, *args, **kwargs):
-        try:
-            policy.apply_unpaid_enforcement()
-        except Exception:
-            pass
         qs = self.get_queryset()
         total = qs.count()
         limit = request.query_params.get("limit")
@@ -1899,17 +1895,9 @@ class ClassRequestViewSet(viewsets.ModelViewSet):
         return qs.none()
 
     def _expire_stale(self):
-        ClassRequest.objects.filter(
-            status__in=("open", "ready", "awaiting_student_slot", "awaiting_student_approval"),
-            expires_at__lt=timezone.now(),
-        ).update(status="expired")
+        policy.expire_stale_class_requests()
 
     def list(self, request, *args, **kwargs):
-        self._expire_stale()
-        try:
-            policy.apply_unpaid_enforcement()
-        except Exception:
-            pass
         return Response({
             "ok": True,
             "requests": ClassRequestSerializer(self.get_queryset(), many=True,
@@ -2572,7 +2560,7 @@ class ClassRequestViewSet(viewsets.ModelViewSet):
 
 
 class LessonLifecycleCronView(APIView):
-    """Vercel Cron endpoint: advance scheduled classes every minute."""
+    """Scheduled maintenance endpoint called by the Cloudflare Worker cron."""
     permission_classes = [AllowAny]
     authentication_classes = []
 
@@ -2582,7 +2570,14 @@ class LessonLifecycleCronView(APIView):
         if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
             return Response({"error": "unauthorized"}, status=401)
         result = advance_lesson_lifecycle()
-        return Response({"ok": True, **result})
+        expired_requests = policy.expire_stale_class_requests()
+        terminated_admissions = policy.apply_unpaid_enforcement()
+        return Response({
+            "ok": True,
+            **result,
+            "expired_requests": expired_requests,
+            "terminated_admissions": terminated_admissions,
+        })
 
 
 def lesson_editable(lesson):
@@ -2687,10 +2682,6 @@ class LessonViewSet(viewsets.ModelViewSet):
         return out
 
     def list(self, request, *args, **kwargs):
-        try:
-            policy.apply_unpaid_enforcement()
-        except Exception:
-            pass
         now = timezone.now()
         advance_lesson_lifecycle(now)
         lessons = list(self.get_queryset())
@@ -3744,10 +3735,6 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         return scoped[:200] if self.action == "list" else scoped
 
     def list(self, request, *args, **kwargs):
-        try:
-            policy.apply_unpaid_enforcement()
-        except Exception:
-            pass
         return Response({"ok": True, "invoices": InvoiceSerializer(self.get_queryset(), many=True).data})
 
     @action(detail=False, methods=["post"], permission_classes=[IsTeacherOrAdmin])
@@ -4249,10 +4236,6 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
         )[:50]
 
     def list(self, request, *args, **kwargs):
-        try:
-            policy.apply_unpaid_enforcement()
-        except Exception:
-            pass
         # Action reminders are omitted; these tasks are already visible in dashboard queues.
         notifs = list(self.get_queryset())
         important_kinds = ("approval", "admission", "lesson", "progress", "complaint", "fee", "lesson_paid", "certificate")

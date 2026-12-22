@@ -500,6 +500,12 @@ class Lesson(models.Model):
     source = models.CharField(max_length=20, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=["status", "starts_at"],
+                         name="academy_lesson_status_start"),
+        ]
+
     def __str__(self):
         return "L-%d %s (%s)" % (self.id or 0, self.course, self.status)
 

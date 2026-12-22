@@ -789,10 +789,6 @@ class LoginView(APIView):
             return Response(
                 {"error": "pending_approval" if user.role == "teacher" else "disabled"},
                 status=403)
-        try:
-            policy.apply_unpaid_enforcement()
-        except Exception:
-            pass
         token, _ = Token.objects.get_or_create(user=user)
         return Response({"ok": True, "token": token.key, "user": UserSerializer(user).data})
 

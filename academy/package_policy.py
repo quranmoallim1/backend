@@ -14,6 +14,9 @@ from .models import Admission, ClassRequest, Invoice, Lesson, PackageSlot, SiteS
 PAYMENT_GRACE_DAYS = 3
 DEFAULT_LOCK_DAYS = 30
 WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+STALE_REQUEST_STATUSES = (
+    "open", "ready", "awaiting_student_slot", "awaiting_student_approval",
+)
 # Sensible fallback timetable so a fixed package is always startable.
 DEFAULT_SLOT_WEEKDAYS = (0, 2, 4)  # Mon, Wed, Fri
 DEFAULT_SLOT_TIME = "17:00"
@@ -485,6 +488,14 @@ def _admissions_for_invoice(inv):
             return []
         qs = Admission.objects.filter(q)
     return list(qs.distinct().select_related("user", "parent"))
+
+
+def expire_stale_class_requests(now=None):
+    """Expire availability requests whose decision window has passed."""
+    now = now or timezone.now()
+    return ClassRequest.objects.filter(
+        status__in=STALE_REQUEST_STATUSES, expires_at__lt=now
+    ).update(status="expired")
 
 
 def apply_unpaid_enforcement(now=None):

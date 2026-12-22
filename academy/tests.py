@@ -2376,7 +2376,12 @@ class PackageLockAndFeeTests(TestCase):
 
         Invoice.objects.filter(pk=inv.pk).update(
             created_at=timezone.now() - timedelta(days=4))
-        self.parent_client.get("/api/lessons/")  # lazy enforcement
+        with mock.patch.dict(os.environ, {"CRON_SECRET": "test-cron-secret"}):
+            res = self.parent_client.get(
+                "/api/cron/lesson-lifecycle/",
+                HTTP_AUTHORIZATION="Bearer test-cron-secret",
+            )
+        self.assertEqual(res.status_code, 200)
         self.adm.refresh_from_db()
         self.assertEqual(self.adm.access_status, "terminated")
         self.assertFalse(user_can_join_lesson(self.teacher, lesson))
@@ -4355,3 +4360,45 @@ class AdminOrganizationTests(TestCase):
         res = self.client.get(
             reverse("admin:academy_sitesettings_change", args=[settings_obj.pk]))
         self.assertEqual(res.status_code, 200)
+
+
+class CronMaintenanceTests(TransactionTestCase):
+    def test_lifecycle_cron_requires_the_shared_secret(self):
+        with mock.patch.dict(os.environ, {"CRON_SECRET": "test-cron-secret"}):
+            res = self.client.get("/api/cron/lesson-lifecycle/")
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(res.json()["error"], "unauthorized")
+
+    def test_lifecycle_cron_owns_background_maintenance(self):
+        student = make_user("cron-student@example.com", "student", "Cron Student")
+        adm = Admission.objects.create(
+            user=student, code="NQ-CRON1", course="Tajweed")
+        stale = ClassRequest.objects.create(
+            student=student, admission=adm, course="Tajweed",
+            status="awaiting_student_approval",
+            expires_at=timezone.now() - timedelta(hours=1))
+        inv = Invoice.objects.create(
+            student=student, student_code=adm.code, amount=50, status="unpaid")
+        Invoice.objects.filter(pk=inv.pk).update(
+            created_at=timezone.now() - timedelta(days=4))
+        lesson = Lesson.objects.create(
+            student_code=adm.code, course="Tajweed", status="scheduled",
+            starts_at=timezone.now() - timedelta(minutes=1), duration_min=30)
+
+        with mock.patch.dict(os.environ, {"CRON_SECRET": "test-cron-secret"}):
+            res = self.client.get(
+                "/api/cron/lesson-lifecycle/",
+                HTTP_AUTHORIZATION="Bearer test-cron-secret",
+            )
+        self.assertEqual(res.status_code, 200, res.content)
+        data = res.json()
+        self.assertEqual(data["started"], [lesson.id])
+        self.assertEqual(data["expired_requests"], 1)
+        self.assertEqual(data["terminated_admissions"], 1)
+
+        stale.refresh_from_db()
+        adm.refresh_from_db()
+        lesson.refresh_from_db()
+        self.assertEqual(stale.status, "expired")
+        self.assertEqual(adm.access_status, "terminated")
+        self.assertEqual(lesson.status, "live")
