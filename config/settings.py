@@ -139,8 +139,20 @@ def _first_env(*names):
 
 def _parse_db_url(url):
     parsed = dj_database_url.parse(url, conn_max_age=60, conn_health_checks=True)
-    # Neon/Prisma pooled URLs add `pgbouncer=true`, which psycopg2 rejects.
-    parsed.get("OPTIONS", {}).pop("pgbouncer", None)
+    # Neon/Prisma/Supabase URLs add provider query flags (`pgbouncer=true`,
+    # `supa=base-pooler.x`) that psycopg2 rejects as connection keywords.
+    options = parsed.get("OPTIONS", {})
+    libpq_options = {
+        "sslmode", "sslrootcert", "sslcert", "sslkey", "sslpassword",
+        "sslcompression", "connect_timeout", "application_name", "options",
+        "target_session_attrs", "channel_binding", "gssencmode", "krbsrvname",
+        "service", "passfile", "keepalives", "keepalives_idle",
+        "keepalives_interval", "keepalives_count", "tcp_user_timeout",
+        "client_encoding", "replication", "fallback_application_name",
+    }
+    for key in list(options):
+        if key not in libpq_options:
+            options.pop(key, None)
     if parsed["ENGINE"] == "django.db.backends.postgresql":
         parsed.setdefault("OPTIONS", {}).setdefault("sslmode", "require")
     return parsed

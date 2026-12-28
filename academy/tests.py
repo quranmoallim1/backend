@@ -43,6 +43,9 @@ class VercelDatabaseSettingsTests(TestCase):
             "DATABASE_URL": "",
             "POSTGRES_URL": "",
             "POSTGRES_PRISMA_URL": "",
+            "SECONDARY_DATABASE_URL": "",
+            "CONTENT_DATABASE_URL": "",
+            "PUBLIC_DATABASE_URL": "",
         })
         env.update(environment)
         return subprocess.run(
@@ -99,6 +102,17 @@ class VercelDatabaseSettingsTests(TestCase):
             "assert 'pgbouncer' not in settings.DATABASES['content']['OPTIONS']\n",
             DATABASE_URL="postgres://u:p@db.neon.example.com/academy?sslmode=require&pgbouncer=true",
             SECONDARY_DATABASE_URL="postgres://u:p@db.secondary.example.com/content?sslmode=require&pgbouncer=true",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_pooled_supabase_url_drops_provider_specific_options(self):
+        result = self.run_settings_check(
+            "import config.settings as settings\n"
+            "opts = settings.DATABASES['content']['OPTIONS']\n"
+            "assert 'supa' not in opts and 'pgbouncer' not in opts\n"
+            "assert opts['sslmode'] == 'require'\n",
+            DATABASE_URL="postgres://u:p@db.neon.example.com/academy",
+            SECONDARY_DATABASE_URL="postgres://postgres.ref@aws-2-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&supa=base-pooler.x&pgbouncer=true",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
