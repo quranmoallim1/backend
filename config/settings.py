@@ -137,6 +137,15 @@ def _first_env(*names):
     return ""
 
 
+def _parse_db_url(url):
+    parsed = dj_database_url.parse(url, conn_max_age=60, conn_health_checks=True)
+    # Neon/Prisma pooled URLs add `pgbouncer=true`, which psycopg2 rejects.
+    parsed.get("OPTIONS", {}).pop("pgbouncer", None)
+    if parsed["ENGINE"] == "django.db.backends.postgresql":
+        parsed.setdefault("OPTIONS", {}).setdefault("sslmode", "require")
+    return parsed
+
+
 DATABASE_URL = _first_env(
     "DATABASE_URL",
     "POSTGRES_URL",
@@ -159,19 +168,9 @@ if SQLITE_PATH:
         }
     }
 elif DATABASE_URL:
-    DATABASES = {
-        "default": dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=60,
-            conn_health_checks=True,
-        )
-    }
     # Most managed providers require TLS. Respect an sslmode already present
     # in the URL (e.g. verify-full) instead of overriding it.
-    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
-        DATABASES["default"].setdefault("OPTIONS", {}).setdefault(
-            "sslmode", "require"
-        )
+    DATABASES = {"default": _parse_db_url(DATABASE_URL)}
 elif ON_VERCEL:
     # Vercel's filesystem is read-only, so silently falling back to SQLite
     # produces a confusing "unable to open database file" at runtime.
@@ -200,15 +199,7 @@ CONTENT_DATABASE_URL = _first_env(
     "PUBLIC_DATABASE_URL",
 )
 if CONTENT_DATABASE_URL and (not TESTING or USE_HOSTED_SERVICES_IN_TESTS) and "content" not in DATABASES:
-    DATABASES["content"] = dj_database_url.parse(
-        CONTENT_DATABASE_URL,
-        conn_max_age=60,
-        conn_health_checks=True,
-    )
-    if DATABASES["content"]["ENGINE"] == "django.db.backends.postgresql":
-        DATABASES["content"].setdefault("OPTIONS", {}).setdefault(
-            "sslmode", "require"
-        )
+    DATABASES["content"] = _parse_db_url(CONTENT_DATABASE_URL)
     DATABASE_ROUTERS = ["academy.db_router.PublicContentRouter"]
 
 

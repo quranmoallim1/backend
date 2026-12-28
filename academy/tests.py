@@ -88,7 +88,17 @@ class VercelDatabaseSettingsTests(TestCase):
             "assert settings.DATABASE_ROUTERS == "
             "['academy.db_router.PublicContentRouter']\n",
             DATABASE_URL="postgres://user:password@db.neon.example.com/academy",
-            SECONDARY_DATABASE_URL="postgres://user:password@db.secondary.example.com/content",
+            SECONDARY_DATABASE_URL="postgres://user:password@db.secondary.example.com/content?sslmode=require&pgbouncer=true",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_pooled_neon_url_drops_pgbouncer_option(self):
+        result = self.run_settings_check(
+            "import config.settings as settings\n"
+            "assert 'pgbouncer' not in settings.DATABASES['default']['OPTIONS']\n"
+            "assert 'pgbouncer' not in settings.DATABASES['content']['OPTIONS']\n",
+            DATABASE_URL="postgres://u:p@db.neon.example.com/academy?sslmode=require&pgbouncer=true",
+            SECONDARY_DATABASE_URL="postgres://u:p@db.secondary.example.com/content?sslmode=require&pgbouncer=true",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
