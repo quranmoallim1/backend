@@ -1,0 +1,11 @@
+// Secondary database — mirrored public content (homepage, courses, landing pages).
+// Introspect the mirrored tables with: npm run pull:content
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/content"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("SECONDARY_DATABASE_URL")
+}

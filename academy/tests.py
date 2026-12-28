@@ -80,6 +80,44 @@ class VercelDatabaseSettingsTests(TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_vercel_configures_secondary_content_database(self):
+        result = self.run_settings_check(
+            "import config.settings as settings\n"
+            "assert settings.DATABASES['default']['HOST'] == 'db.neon.example.com'\n"
+            "assert settings.DATABASES['content']['HOST'] == 'db.secondary.example.com'\n"
+            "assert settings.DATABASE_ROUTERS == "
+            "['academy.db_router.PublicContentRouter']\n",
+            DATABASE_URL="postgres://user:password@db.neon.example.com/academy",
+            SECONDARY_DATABASE_URL="postgres://user:password@db.secondary.example.com/content",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_vercel_without_secondary_url_uses_single_database(self):
+        result = self.run_settings_check(
+            "import config.settings as settings\n"
+            "assert 'content' not in settings.DATABASES\n"
+            "assert getattr(settings, 'DATABASE_ROUTERS', []) == []\n",
+            DATABASE_URL="postgres://user:password@db.neon.example.com/academy",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class PublicContentRouterTests(TestCase):
+    def test_reads_are_split_and_writes_stay_on_primary(self):
+        from .db_router import PublicContentRouter
+
+        router = PublicContentRouter()
+        for model in (SiteSettings, Course, Review, Page, LandingPage):
+            self.assertEqual(router.db_for_read(model), "content")
+            self.assertIsNone(router.db_for_write(model))
+        self.assertIsNone(router.db_for_read(Lesson))
+        self.assertIsNone(router.db_for_write(Lesson))
+        self.assertTrue(router.allow_migrate("content", "academy", "sitesettings"))
+        self.assertFalse(router.allow_migrate("content", "academy", "lesson"))
+        self.assertTrue(router.allow_migrate("default", "academy", "lesson"))
+        with mock.patch.object(sys, "argv", ["manage.py", "migrate"]):
+            self.assertIsNone(router.db_for_read(SiteSettings))
+
 
 def make_user(email, role, name, **extra):
     return User.objects.create_user(

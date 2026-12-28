@@ -17,6 +17,8 @@ def main():
     use_hosted_db = settings.ON_VERCEL and settings.DATABASE_URL and not settings.SQLITE_PATH
     if use_hosted_db:
         execute_from_command_line(["manage.py", "migrate", "--noinput"])
+        if "content" in settings.DATABASES:
+            execute_from_command_line(["manage.py", "sync_public_content_db"])
     execute_from_command_line(["manage.py", "collectstatic", "--noinput"])
 
 

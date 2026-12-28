@@ -187,6 +187,30 @@ else:
         }
     }
 
+# --- Secondary database for public/content reads ---------------------------
+# Point SECONDARY_DATABASE_URL at a second PostgreSQL provider (for example a
+# Supabase free project or a second Neon project). Standalone public-content
+# tables (SiteSettings, Course, Faq, Review, Page, LandingPage, ...) are
+# mirrored there so anonymous homepage/sitemap/landing-page reads no longer
+# consume the primary Neon quota. All writes stay on `default` (single source
+# of truth). If the variable is unset, Django uses only `default` as before.
+CONTENT_DATABASE_URL = _first_env(
+    "SECONDARY_DATABASE_URL",
+    "CONTENT_DATABASE_URL",
+    "PUBLIC_DATABASE_URL",
+)
+if CONTENT_DATABASE_URL and (not TESTING or USE_HOSTED_SERVICES_IN_TESTS) and "content" not in DATABASES:
+    DATABASES["content"] = dj_database_url.parse(
+        CONTENT_DATABASE_URL,
+        conn_max_age=60,
+        conn_health_checks=True,
+    )
+    if DATABASES["content"]["ENGINE"] == "django.db.backends.postgresql":
+        DATABASES["content"].setdefault("OPTIONS", {}).setdefault(
+            "sslmode", "require"
+        )
+    DATABASE_ROUTERS = ["academy.db_router.PublicContentRouter"]
+
 
 AUTH_USER_MODEL = "academy.User"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

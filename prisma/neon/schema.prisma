@@ -1,0 +1,11 @@
+// Primary database (Neon) — source of truth for accounts, scheduling, invoices.
+// Introspect the actual Django schema with: npm run pull:neon
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/neon"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

@@ -1,0 +1,17 @@
+{
+  "name": "quran-moallim-prisma",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pull:neon": "prisma db pull --schema=neon/schema.prisma",
+    "pull:content": "prisma db pull --schema=content/schema.prisma",
+    "generate": "prisma generate --schema=neon/schema.prisma && prisma generate --schema=content/schema.prisma",
+    "studio:content": "prisma studio --schema=content/schema.prisma"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0"
+  },
+  "devDependencies": {
+    "prisma": "^6.0.0"
+  }
+}
