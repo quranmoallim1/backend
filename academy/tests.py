@@ -142,6 +142,47 @@ class PublicContentRouterTests(TestCase):
         with mock.patch.object(sys, "argv", ["manage.py", "migrate"]):
             self.assertIsNone(router.db_for_read(SiteSettings))
 
+    def test_falls_back_to_primary_when_secondary_is_unavailable(self):
+        from .db_router import (
+            PublicContentRouter,
+            clear_content_db_unavailable,
+            mark_content_db_unavailable,
+            probe_content_db,
+        )
+
+        router = PublicContentRouter()
+        clear_content_db_unavailable()
+        self.assertEqual(router.db_for_read(SiteSettings), "content")
+
+        with mock.patch("academy.db_router.caches") as caches_mock:
+            caches_mock["default"].get.return_value = "quota exceeded"
+            self.assertIsNone(router.db_for_read(SiteSettings))
+            # A throttled probe also short-circuits without touching the DB.
+            with mock.patch("django.db.connections") as connections_mock:
+                probe_content_db()
+                connections_mock.__getitem__.assert_not_called()
+
+        mark_content_db_unavailable("quota exceeded")
+        self.assertIsNone(router.db_for_read(SiteSettings))
+        clear_content_db_unavailable()
+        self.assertEqual(router.db_for_read(SiteSettings), "content")
+
+    def test_probe_marks_secondary_unavailable_on_connection_error(self):
+        from .db_router import (
+            PublicContentRouter,
+            clear_content_db_unavailable,
+            probe_content_db,
+        )
+
+        clear_content_db_unavailable()
+        with mock.patch.dict("django.conf.settings.DATABASES", {"content": {}}), \
+             mock.patch("academy.db_router.is_content_db_unavailable", return_value=False), \
+             mock.patch("django.db.connections") as connections_mock:
+            connections_mock.__getitem__.return_value.cursor.side_effect = RuntimeError("quota exceeded")
+            probe_content_db()
+        self.assertIsNone(PublicContentRouter().db_for_read(SiteSettings))
+        clear_content_db_unavailable()
+
 
 def make_user(email, role, name, **extra):
     return User.objects.create_user(

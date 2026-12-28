@@ -6,9 +6,16 @@ truth for every write. The standalone content tables below are mirrored to
 ``manage.py sync_public_content_db``. None of these models have foreign keys,
 so the mirror can live in a separate PostgreSQL database safely.
 """
+import logging
 import sys
 
 from django.apps import apps
+from django.core.cache import caches
+
+logger = logging.getLogger(__name__)
+
+CONTENT_HEALTH_CACHE_KEY = "academy:content_db_unavailable"
+CONTENT_HEALTH_COOLDOWN = 300  # seconds before retrying a failed secondary DB
 
 PUBLIC_CONTENT_MODEL_LABELS = frozenset({
     "academy.course",
@@ -35,6 +42,50 @@ def public_content_models():
     return [apps.get_model(label) for label in sorted(PUBLIC_CONTENT_MODEL_LABELS)]
 
 
+def mark_content_db_unavailable(reason=""):
+    """Pause secondary reads briefly so a quota/downtime does not take down the site."""
+    try:
+        caches["default"].set(
+            CONTENT_HEALTH_CACHE_KEY,
+            str(reason)[:200] or "unavailable",
+            CONTENT_HEALTH_COOLDOWN,
+        )
+    except Exception:
+        pass
+
+
+def clear_content_db_unavailable():
+    try:
+        caches["default"].delete(CONTENT_HEALTH_CACHE_KEY)
+    except Exception:
+        pass
+
+
+def is_content_db_unavailable():
+    try:
+        return bool(caches["default"].get(CONTENT_HEALTH_CACHE_KEY))
+    except Exception:
+        return False
+
+
+def probe_content_db(**kwargs):
+    """Throttled health check for the secondary database (wired to request_started)."""
+    from django.conf import settings
+    from django.db import connections
+
+    if "content" not in settings.DATABASES or "migrate" in sys.argv:
+        return
+    if is_content_db_unavailable():
+        return
+    try:
+        with connections["content"].cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+    except Exception as exc:
+        mark_content_db_unavailable(exc)
+        logger.warning("Secondary content database unavailable; using primary: %s", exc)
+
+
 class PublicContentRouter:
     """Serve mirrored public content from ``content``; write only to ``default``."""
 
@@ -42,7 +93,7 @@ class PublicContentRouter:
         # Data migrations must read the same database they are migrating.
         if "migrate" in sys.argv:
             return None
-        if is_public_content_model(model):
+        if is_public_content_model(model) and not is_content_db_unavailable():
             return "content"
         return None
 
